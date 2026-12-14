@@ -9,7 +9,7 @@
     "build": "swc src -d dist --strip-leading-paths --config-file .swcrc",
     "build:prod": "npm run build",
     "start": "npm run build && node dist/main.js",
-    "start:prod": "node dist/seed/seed.js && node dist/main.js",
+    "start:prod": "node dist/main.js",
     "dev": "node --watch-path=src --watch scripts/dev.js",
     "seed": "node dist/seed/seed.js",
     "seed:build": "npm run build && node dist/seed/seed.js",
