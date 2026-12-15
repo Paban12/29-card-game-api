@@ -27,6 +27,7 @@ const { AuditLogsModule } = require('./modules/audit-logs');
 const { HealthModule } = require('./modules/health');
 const { RewardsModule } = require('./modules/rewards');
 const { StoreModule } = require('./modules/store');
+const { AdminHistoryModule } = require('./modules/admin-history');
 
 /** Built per call so environment overrides (tests, CLI) are honoured. */
 function buildAppModule(dbOverrides = {}) {
@@ -38,7 +39,7 @@ function buildAppModule(dbOverrides = {}) {
       TypeOrmModule.forRoot({ ...buildDbOptions(dbOverrides), retryAttempts: 1, retryDelay: 500 }),
       CoreModule, SettingsModule, ProfilesModule, AuthModule, UsersModule, AdminModule, RolesModule, PermissionsModule,
       RoomsModule, GameModule, CardsModule, BiddingModule, TrumpModule, TricksModule, ScoringModule, RobotModule, SocketModule,
-      ChatModule, NotificationsModule, LeaderboardModule, ReportsModule, AuditLogsModule, HealthModule, RewardsModule, StoreModule,
+      ChatModule, NotificationsModule, LeaderboardModule, ReportsModule, AuditLogsModule, HealthModule, RewardsModule, StoreModule, AdminHistoryModule,
     ],
     providers: [
       { provide: APP_GUARD, useClass: ThrottlerGuard },
