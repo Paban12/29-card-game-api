@@ -119,6 +119,8 @@ const IMAGE_THEMES = [
   pngTheme('dragon-throne', 'Dragon Throne', 'LEGENDARY', 5500, 14, { base: '#b91c1c', mid: '#7a1010', edge: '#2a0505', pattern: 'brocade' }, { color: '#4a2a05', highlight: '#fbbf24', style: 'gold' }, '#fbbf24', 'Golden dragons guard a red throne.'),
   pngTheme('mystic-night', 'Mystic Night', 'RARE', 1200, 5, { base: '#312e81', mid: '#1e1b4b', edge: '#0b0a2a', pattern: 'stars' }, { color: '#1e1b4b', highlight: '#fbbf24', style: 'gold' }, '#fde68a', 'A crescent moon over a lantern city.'),
   pngTheme('forest-garden', 'Forest Garden', 'RARE', 900, 4, { base: '#15803d', mid: '#14532d', edge: '#052e16', pattern: 'weave' }, { color: '#3b2312', highlight: '#bef264', style: 'walnut' }, '#bef264', 'Green leaves and pink blossoms.'),
+  pngTheme('royal-purple-crown', 'Royal Purple Crown', 'LEGENDARY', 6000, 15, { base: '#8000a8', mid: '#3b075e', edge: '#170326', pattern: 'velvet' }, { color: '#4a2a05', highlight: '#ffd700', style: 'gold' }, '#e9d5ff', 'Royal purple velvet with an ornate golden crown and spade.'),
+  pngTheme('royal-red-throne', 'Royal Red Throne', 'LEGENDARY', 5200, 14, { base: '#b91c1c', mid: '#7f1d1d', edge: '#3b0a0a', pattern: 'velvet' }, { color: '#4a2a05', highlight: '#ffd700', style: 'gold' }, '#fbbf24', 'Premium red velvet table with ornate golden borders and royal spade.'),
 ];
 const IMAGE_ITEMS = [...IMAGE_BACKS, ...IMAGE_FACES, ...IMAGE_THEMES];
 const NEW_KEYS_IMAGES = IMAGE_ITEMS.map((x) => x.key);
