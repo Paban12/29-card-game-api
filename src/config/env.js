@@ -39,7 +39,7 @@ function env() {
     reconnectWindowSeconds: parseInt(e.RECONNECT_WINDOW_SECONDS || '60', 10),
     doubleTimeoutSeconds: parseInt(e.DOUBLE_TIMEOUT_SECONDS || '10', 10),
     roundDelayMs: parseInt(e.ROUND_DELAY_MS === undefined ? '3000' : e.ROUND_DELAY_MS, 10),
-    trickPauseMs: parseInt(e.TRICK_PAUSE_MS === undefined ? '5000' : e.TRICK_PAUSE_MS, 10),
+    trickPauseMs: parseInt(e.TRICK_PAUSE_MS === undefined ? '7000' : e.TRICK_PAUSE_MS, 10),
     matchTarget: parseInt(e.MATCH_TARGET || '6', 10),
     logLevel: e.LOG_LEVEL || (prod ? 'log' : 'debug'),
     synchronize: e.DB_SYNCHRONIZE

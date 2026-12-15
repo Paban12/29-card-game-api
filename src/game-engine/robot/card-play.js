@@ -122,7 +122,8 @@ function contractWeight(view, profile) {
   const taken = view.scores.A.points + view.scores.B.points;
   const remaining = Math.max(0, total - taken);
   const declarer = view.contract.teamId === view.myTeam;
-  const needed = declarer ? view.contract.amount - mine : total - view.contract.amount + 1 - mine;
+  const target = view.contract.adjustedBid === undefined ? view.contract.amount : view.contract.adjustedBid; // trump pair adjusted bid
+  const needed = declarer ? target - mine : total - target + 1 - mine;
   if (needed <= 0) return 0.6;
   if (remaining <= 0) return 1;
   const ratio = Math.min(1.2, needed / remaining);

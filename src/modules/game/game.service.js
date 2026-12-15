@@ -18,7 +18,7 @@ function turnSeatOf(state) {
   return state.turnSeat === undefined ? null : state.turnSeat;
 }
 
-const ACTION_TYPES = ['bid', 'pass', 'trump', 'reveal', 'play', 'double', 'redouble', 'decline', 'jokerPick', 'seventhPick'];
+const ACTION_TYPES = ['bid', 'pass', 'trump', 'reveal', 'play', 'double', 'redouble', 'decline', 'jokerPick', 'seventhPick', 'pair'];
 
 const PRESETS = {
   STANDARD: { standardMode: true },
@@ -72,7 +72,12 @@ class GameService {
     view.currentTurnSeat = turnSeatOf(st);
     view.turnDeadline = game.turnDeadline ? new Date(game.turnDeadline).toISOString() : null;
     view.bidding.currentBidderSeat = st.phase === 'BIDDING' ? st.bidding.turnSeat : null;
-    view.contract = st.contract ? { amount: st.contract.amount, teamId: st.contract.teamId, declarerSeat: st.contract.declarerSeat } : null;
+    view.contract = st.contract ? {
+      amount: st.contract.amount, teamId: st.contract.teamId, declarerSeat: st.contract.declarerSeat,
+      originalBid: st.contract.originalBid === undefined ? st.contract.amount : st.contract.originalBid,
+      pairAdjustment: st.contract.pairAdjustment || 0,
+      adjustedBid: st.contract.adjustedBid === undefined ? st.contract.amount : st.contract.adjustedBid,
+    } : null;
     this.decorate(view, game, snap);
     return view;
   }
@@ -200,8 +205,13 @@ class GameService {
     });
   }
 
+  /** A player declares the trump King & Queen pair they were dealt (server re-checks hand, trump suit and team). */
+  declarePair(gameId, userId, actionId) {
+    return this.applyAction(gameId, { userId }, { type: 'pair' }, actionId || crypto.randomUUID());
+  }
+
   /** How long the trick-win message holds the table (ms). */
-  trickPauseMs(gs) { return Number.isFinite(gs.trickPauseMs) ? Math.max(0, gs.trickPauseMs) : 5000; }
+  trickPauseMs(gs) { return Number.isFinite(gs.trickPauseMs) ? Math.max(0, gs.trickPauseMs) : 7000; }
 
   /** Turn deadline; rom (epoch ms) lets the timer start after a trick-win pause. */
   deadline(state, gs, profile, from = Date.now()) {
@@ -230,6 +240,7 @@ class GameService {
       case 'double': return E.double(state, seat);
       case 'redouble': return E.redouble(state, seat);
       case 'decline': return E.declineDouble(state, seat);
+      case 'pair': return E.declarePair(state, seat);
       default: throw badRequest('Unknown action', 'UNKNOWN_ACTION');
     }
   }
@@ -273,7 +284,7 @@ class GameService {
         if (seat === null) throw forbidden('You are not a player in this game', 'NOT_PARTICIPANT');
       }
       const source = opts.source || (actor.userId ? 'human' : 'robot');
-      if (source === 'human' && snap.trickPauseUntil && Date.now() < snap.trickPauseUntil) {
+      if (source === 'human' && action.type !== 'pair' && snap.trickPauseUntil && Date.now() < snap.trickPauseUntil) {
         await this.audit(gameId, actor.userId, seat, action.type, actionId, false, 'TRICK_PAUSE', source);
         throw conflict('Trick result is showing - your turn starts in a moment', 'TRICK_PAUSE');
       }
@@ -329,7 +340,8 @@ class GameService {
       snapshot: nextSnap, phase: adv.betweenRounds ? 'ROUND_SCORING' : nextSnap.engine.phase, version: nextVersion, actionIds: ids,
       matchScore: { A: adv.match.scores.A, B: adv.match.scores.B, target: adv.match.target },
       dealerSeat: nextSnap.engine.dealerSeat, roundNumber: nextSnap.engine.roundNumber,
-      turnDeadline: finished || adv.betweenRounds ? null : this.deadline(nextSnap.engine, gs, adv.match.profile, pauseUntil || Date.now()),
+      // declaring a pair is not a turn action: it must not restart the turn timer
+      turnDeadline: finished || adv.betweenRounds ? null : info.actionType === 'pair' ? game.turnDeadline : this.deadline(nextSnap.engine, gs, adv.match.profile, pauseUntil || Date.now()),
       status: finished ? 'COMPLETED' : 'PLAYING', endedAt: finished ? new Date() : null,
     };
     await this.ds.transaction(async (em) => {
@@ -476,9 +488,19 @@ class GameService {
       }
       if (!ctx.round) continue;
       if (ev.type === 'roundCompleted') {
+        const r = ev.result || {};
         await em.getRepository('GameRound').update({ id: ctx.round.id }, {
           status: 'COMPLETED', endedAt: new Date(), multiplier: ev.multiplier, success: ev.success, gamePointsDelta: ev.gamePointsDelta,
+          pairInfo: {
+            hasTrumpPair: !!r.hasTrumpPair, pairOwnerTeam: r.pairOwnerTeam === undefined ? null : r.pairOwnerTeam, trumpSuit: r.trumpSuit === undefined ? null : r.trumpSuit,
+            originalBid: r.originalBid, pairAdjustment: r.pairAdjustment || 0, adjustedBid: r.adjustedBid, declaredBySeat: r.pairDeclaredBySeat === undefined ? null : r.pairDeclaredBySeat,
+          },
         });
+      }
+      if (ev.type === 'pairDeclared') {
+        // full info incl. the suit (server-side record); the broadcast event omits the suit while trump is hidden
+        const p = ctx.state.pair;
+        if (p) await em.getRepository('GameRound').update({ id: ctx.round.id }, { pairInfo: { ...p } });
       }
       if (ev.type === 'contractSet') {
         await em.getRepository('GameRound').update({ id: ctx.round.id }, { contractAmount: ev.contract.amount, contractTeam: ev.contract.teamId, contractSeat: ev.contract.declarerSeat });

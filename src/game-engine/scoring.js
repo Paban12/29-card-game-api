@@ -23,7 +23,8 @@ function calculateContractResult(state) {
   const declarerTeam = c.teamId;
   const defenderTeam = declarerTeam === 'A' ? 'B' : 'A';
   const declarerPoints = state.scores[declarerTeam].points;
-  const made = declarerPoints >= c.amount;
+  const target = c.adjustedBid === undefined ? c.amount : c.adjustedBid; // trump pair adjusted bid
+  const made = declarerPoints >= target;
   const mult = c.multiplier || 1;
   const delta = { A: 0, B: 0 };
   const pts = made ? p.gamePointsOnSuccess * mult : -p.gamePointsOnFailure * mult;
@@ -47,6 +48,7 @@ function calculateContractResult(state) {
     expectedTotalPoints: require('./jokers').totalPointsInPlay(state),
     variant: p.variantPreset || 'STANDARD',
     gamePointsDelta: delta,
+    ...require('./pair').resultFields(state),
   };
 }
 

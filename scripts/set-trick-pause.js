@@ -1,10 +1,10 @@
-// Sets the stored trick-win pause (cards stay 3 s, then the points message 2 s).
-// Usage: node scripts/set-trick-pause.js [ms]   (default 5000)
+// Sets the stored trick-win pause (cards stay 5 s, then the points message 2 s).
+// Usage: node scripts/set-trick-pause.js [ms]   (default 7000)
 require('dotenv').config();
 const { Client } = require('pg');
 
 (async () => {
-  const ms = Number(process.argv[2] || 5000);
+  const ms = Number(process.argv[2] || 7000);
   const c = new Client({
     host: process.env.DB_HOST || 'localhost',
     port: Number(process.env.DB_PORT || 5432),

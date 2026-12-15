@@ -12,6 +12,7 @@ const match = require('./match');
 const doubling = require('./doubling');
 const jokers = require('./jokers');
 const seventh = require('./seventh-card');
+const pair = require('./pair');
 const { decideAction, DIFFICULTIES } = require('./robot/decision');
 
 module.exports = {
@@ -86,6 +87,12 @@ module.exports = {
   jokerStatusView: jokers.jokerStatusView,
   rulesView: sm.rulesView,
   seventhCardView: seventh.seventhCardView,
+
+  declarePair: pair.declarePair,
+  validateDeclarePair: pair.validateDeclarePair,
+  canDeclarePair: pair.canDeclarePair,
+  computePairAdjustment: pair.computeAdjustment,
+  decidePair: pair.decidePair,
 
   decideAction,
 };

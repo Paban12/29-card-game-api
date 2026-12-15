@@ -93,6 +93,7 @@ const afterPick = proceedToDoubling;
 // Moves a draft state (from SECOND_CARD_DISTRIBUTION, JOKER_PICK or DOUBLING) into card play and sets the first leader.
 function beginPlay(s, events) {
   moveTo(s, PHASES.GAME_PLAYING);
+  s.dealtHands = clone(s.hands); // trump pair is judged on the dealt hand, even after cards were played
   const leader = firstLeaderSeat(s);
   s.currentTrick = { leadSeat: leader, plays: [], revealedBy: null };
   s.turnSeat = leader;

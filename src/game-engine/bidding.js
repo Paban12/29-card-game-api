@@ -126,6 +126,9 @@ function completeAuction(state, rng) {
   s.declarerSeat = b.highestBidderSeat;
   s.contract = {
     amount: b.currentBid,
+    originalBid: b.currentBid, // never changed; a declared trump pair only sets pairAdjustment / adjustedBid
+    pairAdjustment: 0,
+    adjustedBid: b.currentBid,
     teamId: teamOf(b.highestBidderSeat),
     declarerSeat: b.highestBidderSeat,
     multiplier: s.doubling.multiplier,

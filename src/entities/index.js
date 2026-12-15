@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 /**
  * All TypeORM entities as plain-JS EntitySchemas (no decorators needed).
  * Column types adapt to Postgres (uuid/timestamptz/jsonb) or SQLite (varchar/datetime/simple-json).
@@ -213,6 +213,7 @@ add(entity('GameRound', 'game_rounds', {
   selectedSeventhCard: j(), // { card, suit, status: HIDDEN|REVEALED, seat } (server side only while HIDDEN)
   jokerEnabled: b(false),
   jokerCount: i({ default: 1 }),
+  pairInfo: j(), // trump K+Q pair { hasTrumpPair, pairOwnerTeam, trumpSuit, originalBid, pairAdjustment, adjustedBid, declaredBySeat }
   selectedJoker: j(), // { slot, hit, joker, swappedCard } (joker/swappedCard never sent to other players)
   jokerPoints: i(),
   jokerPriority: s(16, { nullable: true }),

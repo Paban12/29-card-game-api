@@ -25,6 +25,7 @@ const ALIASES = {
   jokerPlayed: ['joker:played'],
   trickCompleted: ['trick:winner'],
   roundCompleted: ['round:completed'],
+  pairDeclared: ['pair:declared'],
 };
 const needGame = (p) => {
   if (!p || typeof p.gameId !== 'string' || p.gameId.length < 8 || p.gameId.length > 64) {
@@ -257,6 +258,7 @@ class GameGateway {
     on('doubleGame', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'double' }, p.actionId));
     on('redoubleGame', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'redouble' }, p.actionId));
     on('declineDouble', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'decline' }, p.actionId));
+    on('pair:declare', (uid, p) => this.games.declarePair(needGame(p), uid, p.actionId));
     on('revealTrump', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'reveal' }, p.actionId));
     on('playCard', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'play', card: p.card }, p.actionId));
     on('sendMessage', (uid, p) => this.chat.send(uid, { roomId: p.roomId, gameId: p.gameId, text: p.text }));

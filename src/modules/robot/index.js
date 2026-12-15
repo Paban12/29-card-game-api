@@ -63,6 +63,8 @@ Injectable()(RobotTrumpService);
 class RobotCardPlayService {
   decide(view, difficulty, profile) {
     let a;
+    const pair = E.decidePair(view); // a robot holding the trump K+Q declares first (then plays on the next tick)
+    if (pair) return pair;
     try { a = E.decideAction(view, difficulty, profile); } catch (e) { a = null; }
     if (a && a.type === 'play' && view.legalCards.includes(a.card)) return a;
     if (a && a.type === 'reveal' && view.canRevealTrump) return a;

@@ -97,6 +97,8 @@ function resetRoundFields(s) {
   s.turnSeat = null;
   s.scores = { A: { points: 0, tricks: 0 }, B: { points: 0, tricks: 0 } };
   s.result = null;
+  s.pair = null; // declared trump K+Q pair { hasTrumpPair, pairOwnerTeam, trumpSuit, originalBid, pairAdjustment, adjustedBid, declaredBySeat }
+  s.dealtHands = null; // server-private snapshot of every seat's dealt hand when card play begins (never in any view)
 }
 
 // Deals the first 4 cards to each seat and opens bidding. Phase must allow ->FIRST_CARD_DISTRIBUTION.
@@ -318,6 +320,7 @@ function sharedView(s, seat) {
     jokerStatus: require('./jokers').jokerStatusView(s, seat),
     jokerPick: require('./jokers').jokerPickView(s, seat),
     result: s.result ? JSON.parse(JSON.stringify(s.result)) : null,
+    pair: require('./pair').pairView(s, seat),
   };
 }
 
@@ -332,6 +335,7 @@ function getPlayerGameState(s, seat) {
   view.bidding = biddingView(s, seat);
   view.legalCards = s.phase === PHASES.GAME_PLAYING && s.turnSeat === seat ? tricks.getLegalCards(s, seat) : [];
   view.canRevealTrump = trumpMod.validateReveal(s, seat).valid;
+  view.canDeclarePair = require('./pair').canDeclarePair(s, seat);
   return view;
 }
 

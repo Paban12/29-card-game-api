@@ -47,6 +47,12 @@ function summarizeRound(round, result, matchScoreAfter) {
     multiplier: result.multiplier,
     gamePointsDelta: { ...result.gamePointsDelta },
     matchScore: { A: matchScoreAfter.A, B: matchScoreAfter.B },
+    hasTrumpPair: !!result.hasTrumpPair,
+    pairOwnerTeam: result.pairOwnerTeam === undefined ? null : result.pairOwnerTeam,
+    trumpSuit: result.trumpSuit === undefined ? null : result.trumpSuit,
+    originalBid: result.originalBid === undefined ? result.contractAmount : result.originalBid,
+    pairAdjustment: result.pairAdjustment || 0,
+    adjustedBid: result.adjustedBid === undefined ? result.contractAmount : result.adjustedBid,
   };
 }
 

@@ -85,6 +85,11 @@ class GameController {
   @Bind(Req(), Param('id'))
   leave(req, id) { return this.games.leaveTable(id, req.auth.sub); }
 
+  /** Declare the trump King & Queen pair (server checks the dealt hand, trump suit and team). */
+  @Post(':id/declare-pair') @HttpCode(200)
+  @Bind(Req(), Param('id'), Body(v({ actionId })))
+  declarePair(req, id, b) { return this.games.declarePair(id, req.auth.sub, b.actionId); }
+
   @Post(':id/reveal-trump') @HttpCode(200)
   @Bind(Req(), Param('id'), Body(v({ actionId })))
   reveal(req, id, b) { return this.games.applyAction(id, { userId: req.auth.sub }, { type: 'reveal' }, b.actionId); }
