@@ -111,3 +111,19 @@ describe('cosmetic store', () => {
     expect(after.items['ocean-blue'].purchases).toBe(((before.items['ocean-blue'] || {}).purchases || 0) + 1);
     expect((await ctx.http.get('/api/admin/store/stats')).status).toBe(401);
   });});
+
+describe('artwork items (collection 3)', () => {
+  test('image back and image theme are listed with their asset paths, and can be bought and equipped', async () => {
+    const u = await registerUser(ctx, 'art');
+    await setLevel(u, 10);
+    const c = await catalog(u);
+    const back = c.items.find((i) => i.key === 'neon-wave');
+    expect(back.config).toMatchObject({ pattern: 'image', image: '/store/backs/neon-wave.png' });
+    const theme = c.items.find((i) => i.key === 'wooden-classic');
+    expect(theme.config).toMatchObject({ image: '/store/themes/wooden-classic.png' });
+    expect(c.items.find((i) => i.key === 'galaxy-blue').config.badge).toBe('HOT');
+    expect((await api(ctx, u).post('/store/neon-wave/buy')).body.data).toMatchObject({ purchased: true });
+    expect((await api(ctx, u).post('/store/neon-wave/equip')).body.data).toMatchObject({ equipped: 'neon-wave' });
+    expect((await catalog(u)).selected.CARD_BACK).toBe('neon-wave');
+  });
+});

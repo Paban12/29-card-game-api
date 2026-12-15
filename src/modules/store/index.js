@@ -29,7 +29,7 @@ class StoreService {
     throw notFound('Store item not found', 'ITEM_NOT_FOUND');
   }
   themeItem(t) {
-    return { key: t.key, type: 'TABLE_THEME', name: t.name, description: t.description, price: t.access === 'COIN' ? t.price : 0, minLevel: t.minLevel || 1, rarity: themeRarity(t), active: t.active !== false, sortOrder: 1000, config: { felt: t.felt, rim: t.rim, cardBack: t.cardBack, accent: t.accent }, themeAccess: t.access };
+    return { key: t.key, type: 'TABLE_THEME', name: t.name, description: t.description, price: t.access === 'COIN' ? t.price : 0, minLevel: t.minLevel || 1, rarity: themeRarity(t), active: t.active !== false, sortOrder: 1000, config: { felt: t.felt, rim: t.rim, cardBack: t.cardBack, accent: t.accent, ...(t.image ? { image: t.image } : {}), ...(t.badge ? { badge: t.badge } : {}) }, themeAccess: t.access };
   }
   isThemeOwned(t, level, owned) { return this.themes.isOwned(t, level, owned); }
 
