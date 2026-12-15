@@ -201,7 +201,7 @@ class GameService {
   }
 
   /** How long the trick-win message holds the table (ms). */
-  trickPauseMs(gs) { return Number.isFinite(gs.trickPauseMs) ? Math.max(0, gs.trickPauseMs) : 2000; }
+  trickPauseMs(gs) { return Number.isFinite(gs.trickPauseMs) ? Math.max(0, gs.trickPauseMs) : 5000; }
 
   /** Turn deadline; rom (epoch ms) lets the timer start after a trick-win pause. */
   deadline(state, gs, profile, from = Date.now()) {
