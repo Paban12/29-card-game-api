@@ -198,7 +198,7 @@ describe('trump pair: scoring', () => {
   });
   test('9 six rounds: pair info is stored per round, resets every round and the match score follows', () => {
     const rng = seededRng(11);
-    let m = E.createMatch({ players: PLAYERS, profile: { enableDouble: false } });
+    let m = E.createMatch({ players: PLAYERS, profile: { matchMode: 'rounds', enableDouble: false } });
     const seenAdjusted = [];
     for (let round = 1; round <= 6; round++) {
       let s = E.startMatchRound(m, rng);

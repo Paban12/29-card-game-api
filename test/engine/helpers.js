@@ -72,7 +72,8 @@ function playRobotRound(seed, difficulties, profile, onStep) {
 // Runs a whole match (createMatch -> rounds -> calculateMatchScore) with robots until it completes.
 function playRobotMatch(seed, difficulties, profile, onRound) {
   const rng = seededRng(seed);
-  let m = E.createMatch({ players: PLAYERS, profile });
+  // these helpers exercise rule variants round by round, so they use the legacy fixed 6-round mode (the room default is first-to-+6)
+  let m = E.createMatch({ players: PLAYERS, profile: { matchMode: 'rounds', ...(profile || {}) } });
   const rounds = [];
   for (let guard = 0; m.status === 'IN_PROGRESS' && guard < 20; guard++) {
     const g = E.startMatchRound(m, rng);

@@ -7,6 +7,18 @@ const { GameModule } = require('../game');
 const { RoomsModule } = require('../rooms');
 const { SettingsModule, SettingsService } = require('../settings');
 const { AdminService } = require('./admin.service');
+const { badRequest } = require('../../common/errors');
+
+/** Admin game settings validation (only the keys present are checked). */
+function checkGameSettings(g) {
+  const rng = (key, lo, hi) => {
+    if (g[key] === undefined) return;
+    if (!Number.isInteger(g[key]) || g[key] < lo || g[key] > hi) throw badRequest(`${key} must be an integer ${lo}..${hi}`, 'INVALID_SETTING');
+  };
+  rng('winTarget', 3, 12);
+  rng('maxRounds', 6, 200);
+  rng('eventDelayMs', 0, 15000);
+}
 
 const perm = (...perms) => Secured({ type: 'admin', perms });
 
@@ -103,6 +115,7 @@ class AdminController {
     const out = {};
     for (const [k, val] of Object.entries(body || {})) {
       if (!allowed.includes(k) || typeof val !== 'object' || val === null) continue;
+      if (k === 'game.settings') checkGameSettings(val);
       const before = await this.settings.get(k);
       out[k] = await this.settings.set(k, val);
       await this.audit.admin(req, 'settings.update', 'AppSettings', k, before, out[k]);

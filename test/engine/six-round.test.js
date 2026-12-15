@@ -2,6 +2,8 @@
 
 const { E, seededRng, PLAYERS, playRobotMatch, skipDoubling } = require('./helpers');
 
+// Legacy fixed-rounds mode (matchMode 'rounds'); room games use first-to-+winTarget, see win-target.test.js
+const LEGACY = { matchMode: 'rounds' };
 const DIFFS = ['EASY', 'MEDIUM', 'HARD', 'EXPERT'];
 
 // Declarer = seat 1 (team B, partner seat 3); opponents = seats 0 and 2 (team A).
@@ -15,11 +17,11 @@ function atDoubling(profile, players = PLAYERS, seed = 11) {
   return E.selectTrump(s, 1, 'S').state;
 }
 
-describe('default rule profile (6 round 29)', () => {
+describe('default rule profile (first to +6, safety cap 50)', () => {
   test('defaults', () => {
     const p = E.DEFAULT_RULE_PROFILE;
     expect(p).toMatchObject({
-      minBid: 16, maxBid: 28, matchRounds: 6, matchMode: 'rounds', tieBreak: 'EXTRA_ROUND', enableDouble: true, playDirection: 'ANTICLOCKWISE',
+      minBid: 16, maxBid: 28, matchRounds: 6, matchMode: 'multi', targetScore: 6, maxRounds: 50, tieBreak: 'EXTRA_ROUND', enableDouble: true, playDirection: 'ANTICLOCKWISE',
       rankOrder: ['J', '9', 'A', '10', 'K', 'Q', '8', '7'], lastTrickBonus: 1,
     });
     expect(Object.values(p.cardPoints).reduce((a, v) => a + v, 0) * 4).toBe(28);
@@ -199,7 +201,7 @@ describe('six round match', () => {
   const win = (t) => result(t, t === 'A' ? { A: 1, B: 0 } : { A: 0, B: 1 });
 
   test('dealer rotates R1 P1, R2 P2, R3 P3, R4 P4, R5 P1, R6 P2', () => {
-    let m = E.createMatch({ players: PLAYERS });
+    let m = E.createMatch({ players: PLAYERS, profile: LEGACY });
     const dealers = [];
     for (let r = 1; r <= 6; r++) {
       const g = E.startMatchRound(m, seededRng(r));
@@ -214,7 +216,7 @@ describe('six round match', () => {
   });
 
   test('match lasts exactly six rounds and the cumulative score is kept', () => {
-    let m = E.createMatch({ players: PLAYERS });
+    let m = E.createMatch({ players: PLAYERS, profile: LEGACY });
     const seq = ['A', 'A', 'B', 'A', 'B', 'A'];
     seq.forEach((t, i) => {
       expect(m.status).toBe('IN_PROGRESS');
@@ -229,7 +231,7 @@ describe('six round match', () => {
   });
 
   test('state exposes round, totalRounds, matchScore and round results to the next round', () => {
-    let m = E.createMatch({ players: PLAYERS });
+    let m = E.createMatch({ players: PLAYERS, profile: LEGACY });
     m = E.calculateMatchScore(m, win('B')).state;
     const g = E.startMatchRound(m, seededRng(5));
     const v = E.getPlayerGameState(g, 2);
@@ -240,7 +242,7 @@ describe('six round match', () => {
   });
 
   test('tie after round 6 plays one extra round (EXTRA_ROUND), then the higher score wins', () => {
-    let m = E.createMatch({ players: PLAYERS });
+    let m = E.createMatch({ players: PLAYERS, profile: LEGACY });
     ['A', 'B', 'A', 'B', 'A', 'B'].forEach((t) => {
       m = E.calculateMatchScore(m, win(t)).state;
     });
@@ -254,7 +256,7 @@ describe('six round match', () => {
   });
 
   test('a tie after the single extra round is a draw; the extra round is not repeated', () => {
-    let m = E.createMatch({ players: PLAYERS });
+    let m = E.createMatch({ players: PLAYERS, profile: LEGACY });
     ['A', 'B', 'A', 'B', 'A', 'B'].forEach((t) => {
       m = E.calculateMatchScore(m, win(t)).state;
     });
@@ -264,7 +266,7 @@ describe('six round match', () => {
   });
 
   test("tieBreak 'DRAW' ends a tied match after six rounds", () => {
-    let m = E.createMatch({ players: PLAYERS, profile: { tieBreak: 'DRAW' } });
+    let m = E.createMatch({ players: PLAYERS, profile: { ...LEGACY, tieBreak: 'DRAW' } });
     ['A', 'B', 'A', 'B', 'A', 'B'].forEach((t) => {
       m = E.calculateMatchScore(m, win(t)).state;
     });
@@ -273,7 +275,7 @@ describe('six round match', () => {
   });
 
   test('matchRounds is configurable', () => {
-    let m = E.createMatch({ players: PLAYERS, profile: { matchRounds: 2 } });
+    let m = E.createMatch({ players: PLAYERS, profile: { ...LEGACY, matchRounds: 2 } });
     m = E.calculateMatchScore(m, win('A')).state;
     expect(m.status).toBe('IN_PROGRESS');
     m = E.calculateMatchScore(m, win('A')).state;
@@ -293,7 +295,7 @@ describe('all-pass redeal and play direction', () => {
     expect(r.state).toMatchObject({ phase: 'BIDDING', dealerSeat: 3, redealCount: 1, roundNumber: 1 });
     expect(r.state.bidding.turnSeat).toBe(0); // next seat after the new dealer
     expect(r.state.hands.every((h) => h.length === 4)).toBe(true);
-    expect(r.events.find((e) => e.type === 'roundStarted')).toMatchObject({ round: 1, totalRounds: 6, dealerSeat: 3 });
+    expect(r.events.find((e) => e.type === 'roundStarted')).toMatchObject({ round: 1, totalRounds: null, dealerSeat: 3 });
   });
 
   test('bidding, trick play and trick leader follow the anticlockwise order seat -> seat+1', () => {

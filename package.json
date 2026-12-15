@@ -1,4 +1,3 @@
-
 {
   "name": "29-card-game-backend",
   "version": "1.0.0",
@@ -12,9 +11,12 @@
     "start:prod": "node dist/main.js",
     "dev": "node --watch-path=src --watch scripts/dev.js",
     "seed": "node dist/seed/seed.js",
+    "create-test-player": "node scripts/create-test-player.js",
     "seed:build": "npm run build && node dist/seed/seed.js",
     "migration:run": "npm run build && node dist/database/migrate.js run",
     "migration:revert": "npm run build && node dist/database/migrate.js revert",
+    "migration:run:prod": "node dist/database/migrate.js run",
+    "migration:revert:prod": "node dist/database/migrate.js revert",
     "test": "jest",
     "test:engine": "jest test/engine",
     "test:integration": "jest test/integration --runInBand"

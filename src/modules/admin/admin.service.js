@@ -224,6 +224,9 @@ class AdminService {
     const players = await this.ds.getRepository('GamePlayer').find({ where: { gameId: g.id }, order: { seat: 'ASC' } });
     return {
       id: g.id, roomId: g.roomId, variant: g.variant || 'STANDARD', status: g.status, phase: g.phase, roundNumber: g.roundNumber, matchScore: g.matchScore, startedAt: g.startedAt, endedAt: g.endedAt,
+      matchStatus: g.matchStatus || (g.status === 'COMPLETED' ? 'COMPLETED' : 'IN_PROGRESS'), winnerTeam: g.winnerTeam || null, redBlack: g.redBlack || (g.snapshot && g.snapshot.match && g.snapshot.match.counts) || null,
+      winTarget: g.snapshot && g.snapshot.match ? g.snapshot.match.target : null, maxRounds: g.snapshot && g.snapshot.match ? g.snapshot.match.profile.maxRounds : null,
+      roundsPlayed: g.snapshot && g.snapshot.match ? g.snapshot.match.history.length : 0,
       humans: players.filter((p) => !p.isRobot).length, robots: players.filter((p) => p.isRobot).length,
       players: players.map((p) => ({ seat: p.seat, team: p.team, username: p.username, isRobot: p.isRobot })),
     };

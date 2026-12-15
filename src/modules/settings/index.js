@@ -22,6 +22,9 @@ const defaults = () => {
       doubleTimeoutSeconds: c.doubleTimeoutSeconds,
       roundDelayMs: c.roundDelayMs,
       trickPauseMs: c.trickPauseMs, // trick-win message stays centre-table this long before play continues
+      eventDelayMs: c.eventDelayMs, // pause after round/match result, trump reveal, pair, double and bid-won announcements (0..15000)
+      winTarget: c.winTarget, // a team wins at net +winTarget or when the other team reaches -winTarget (3..12); read when a match starts
+      maxRounds: c.maxRounds, // safety cap, after this many rounds the higher score wins (6..200); read when a match starts
       reconnectWindowSeconds: c.reconnectWindowSeconds,
       chatEnabled: true,
       allowRoomVariants: false, // when true, players may pick a variant preset (STANDARD | SEVENTH_CARD | JOKER) per room

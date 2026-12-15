@@ -161,7 +161,7 @@ function createGameWithEvents(opts) {
     players: normalizePlayers(o.players),
     redealCount: 0,
     matchScore: o.matchScore || { A: 0, B: 0, target: profile.targetScore },
-    totalRounds: o.totalRounds || (profile.matchMode === 'rounds' ? profile.matchRounds : profile.matchMode === 'single' ? 1 : profile.maxRounds || null),
+    totalRounds: o.totalRounds || (profile.matchMode === 'rounds' ? profile.matchRounds : profile.matchMode === 'single' ? 1 : null),
     roundResults: o.roundResults || [],
     playDirection: profile.playDirection,
   };
@@ -261,7 +261,10 @@ function rulesView(p) {
     jokerPick: !!p.jokerPick,
     enableDouble: p.enableDouble,
     enableRedouble: p.enableRedouble !== false,
+    matchMode: p.matchMode,
     matchRounds: p.matchRounds,
+    winTarget: p.targetScore,
+    maxRounds: p.maxRounds,
     minBid: p.minBid,
     maxBid: p.maxBid,
   };
@@ -312,6 +315,8 @@ function sharedView(s, seat) {
     multiplier: s.doubling.multiplier,
     doubling: doublingView(s, seat),
     matchScore: { A: s.matchScore.A, B: s.matchScore.B, target: s.matchScore.target },
+    winTarget: s.matchScore.target,
+    maxRounds: s.profile.maxRounds,
     roundResults: JSON.parse(JSON.stringify(s.roundResults || [])),
     playDirection: s.playDirection || 'ANTICLOCKWISE',
     redealCount: s.redealCount,

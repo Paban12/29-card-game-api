@@ -7,7 +7,7 @@ let ctx;
 beforeAll(async () => { ctx = await boot({ TURN_TIMEOUT_SECONDS: '1', DOUBLE_TIMEOUT_SECONDS: '1', ROUND_DELAY_MS: '50' }); });
 afterAll(async () => { if (ctx) await ctx.close(); });
 
-test('1 human (auto-timeouts) + 3 robots play a full 6-round match to GAME_COMPLETED', async () => {
+test('1 human (auto-timeouts) + 3 robots play a match to the win target (no fixed round count)', async () => {
   const u = await registerUser(ctx, 'six');
   const s = await connect(ctx, u.token);
   const done = waitFor(s, 'gameCompleted', () => true, 170000);
@@ -18,14 +18,14 @@ test('1 human (auto-timeouts) + 3 robots play a full 6-round match to GAME_COMPL
   const completed = await done;
   const roundsDone = s.log.filter((l) => l.event === 'roundCompleted').map((l) => l.payload);
   const started = s.log.filter((l) => l.event === 'roundStarted').map((l) => l.payload);
-  expect(roundsDone.length).toBeGreaterThanOrEqual(6);
-  expect(roundsDone.length).toBeLessThanOrEqual(7);
+  expect(roundsDone.length).toBeGreaterThanOrEqual(2); // WIN_TARGET=3 (x2 doubles can finish early)
+  expect(roundsDone.length).toBeLessThanOrEqual(50);
   // dealer rotation R1 P1 .. R6 P2 (first round of each number; an all-pass redeal moves the dealer on)
   const firstOf = {};
   started.forEach((r) => { if (!(r.round in firstOf)) firstOf[r.round] = r; });
-  for (let r = 1; r <= 6; r++) {
+  for (let r = 1; r <= roundsDone.length; r++) {
     expect(firstOf[r]).toBeTruthy();
-    expect(firstOf[r].totalRounds).toBeGreaterThanOrEqual(6);
+    expect(firstOf[r].totalRounds).toBeNull();
   }
   expect(firstOf[1].dealerSeat).toBe(0);
   // cumulative score: each roundCompleted carries the running total
@@ -39,13 +39,13 @@ test('1 human (auto-timeouts) + 3 robots play a full 6-round match to GAME_COMPL
   });
   expect(completed.matchScore).toEqual({ A, B });
   expect(completed.rounds).toHaveLength(roundsDone.length);
-  if (A !== B) expect(completed.winnerTeam).toBe(A > B ? 'A' : 'B');
-  else expect(completed.winnerTeam).toBeNull();
+  expect(completed.winnerTeam).toBe(A >= 3 || B <= -3 ? 'A' : 'B');
+  // stopped at the first round that reached the target\n  roundsDone.slice(0, -1).forEach((r) => { expect(r.matchScore.A).toBeLessThan(3); expect(r.matchScore.B).toBeLessThan(3); expect(r.matchScore.A).toBeGreaterThan(-3); expect(r.matchScore.B).toBeGreaterThan(-3); });
 
   // doubling happened through the DOUBLING phase every round and timed out / was decided
   const dbl = s.log.filter((l) => l.event === 'doubleUpdated').map((l) => l.payload);
-  expect(dbl.filter((d) => d.state === 'OPEN').length).toBeGreaterThanOrEqual(6);
-  expect(dbl.filter((d) => d.state === 'LOCKED').length).toBeGreaterThanOrEqual(6);
+  expect(dbl.filter((d) => d.state === 'OPEN').length).toBeGreaterThanOrEqual(roundsDone.length);
+  expect(dbl.filter((d) => d.state === 'LOCKED').length).toBeGreaterThanOrEqual(roundsDone.length);
   expect(s.log.some((l) => l.event === 'playerTimeout')).toBe(true);
 
   // persisted
@@ -83,7 +83,7 @@ test('double / redouble / decline over REST and sockets are validated server-sid
   const bySeat = {};
   for (const u of users) bySeat[(await state(u)).mySeat] = u;
   let st = await state(users[0]);
-  expect(st).toMatchObject({ round: 1, totalRounds: 6, multiplier: 1, playDirection: 'ANTICLOCKWISE', matchScore: { A: 0, B: 0 } });
+  expect(st).toMatchObject({ round: 1, totalRounds: null, winTarget: 3, multiplier: 1, playDirection: 'ANTICLOCKWISE', matchScore: { A: 0, B: 0 } });
   expect(st.dealerSeat).toBe(0);
   // bidding: first bidder is seat 1 (next after dealer), it bids 16, others pass
   expect(st.currentTurnSeat).toBe(1);

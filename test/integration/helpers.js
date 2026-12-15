@@ -12,7 +12,7 @@ async function boot(env = {}) {
   Object.assign(process.env, {
     SEED_ADMIN_EMAIL: 'admin@29cards.local',
     SEED_ADMIN_PASSWORD: 'Admin@12345',
-    ROUND_DELAY_MS: '0', TRICK_PAUSE_MS: '0', DOUBLE_TIMEOUT_SECONDS: '10', ROBOT_THINK_MIN_MS: '0', ROBOT_THINK_MAX_MS: '5', TURN_TIMEOUT_SECONDS: '600', ROBOT_WAIT_SECONDS: '600',
+    ROUND_DELAY_MS: '0', TRICK_PAUSE_MS: '0', EVENT_DELAY_MS: '0', WIN_TARGET: '3', MAX_ROUNDS: '50', DOUBLE_TIMEOUT_SECONDS: '10', ROBOT_THINK_MIN_MS: '0', ROBOT_THINK_MAX_MS: '5', TURN_TIMEOUT_SECONDS: '600', ROBOT_WAIT_SECONDS: '600',
     DISCONNECT_GRACE_MS: '0', ...env,
   });
   const { createApp } = require('../../src/main');

@@ -10,10 +10,10 @@ const { DataSource } = require('typeorm');
 const { Secured, AuditService } = require('../../core/core.module');
 const { v } = require('../../common/validate');
 const { badRequest, notFound, forbidden } = require('../../common/errors');
-const { RewardsModule, WalletService, ProgressionService, ThemesService, THEMES } = require('../rewards');
+const { RewardsModule, WalletService, ProgressionService, ThemesService } = require('../rewards');
 const { STORE_ITEMS, DEFAULTS, PROFILE_FIELD, RARITIES } = require('./catalog');
 
-const themeRarity = (t) => (t.price >= 1000 ? 'LEGENDARY' : t.price >= 600 ? 'EPIC' : t.price > 0 || t.minLevel > 1 ? 'RARE' : 'COMMON');
+const themeRarity = (t) => t.rarity || (t.price >= 1000 ? 'LEGENDARY' : t.price >= 600 ? 'EPIC' : t.price > 0 || t.minLevel > 1 ? 'RARE' : 'COMMON');
 const itemJson = (r) => ({ key: r.key, type: r.type, name: r.name, description: r.description || '', price: r.price, minLevel: r.minLevel, rarity: r.rarity, active: !!r.active, sortOrder: r.sortOrder, config: r.config || {} });
 
 @Injectable()
@@ -24,12 +24,12 @@ class StoreService {
   async item(key, em) {
     const r = await (em || this.ds).getRepository('StoreItem').findOne({ where: { key } });
     if (r) return itemJson(r);
-    const t = THEMES.find((x) => x.key === key);
+    const t = (await this.themes.all()).find((x) => x.key === key);
     if (t) return this.themeItem(t);
     throw notFound('Store item not found', 'ITEM_NOT_FOUND');
   }
   themeItem(t) {
-    return { key: t.key, type: 'TABLE_THEME', name: t.name, description: t.description, price: t.access === 'COIN' ? t.price : 0, minLevel: t.minLevel || 1, rarity: themeRarity(t), active: true, sortOrder: 1000, config: { felt: t.felt, rim: t.rim, cardBack: t.cardBack, accent: t.accent }, themeAccess: t.access };
+    return { key: t.key, type: 'TABLE_THEME', name: t.name, description: t.description, price: t.access === 'COIN' ? t.price : 0, minLevel: t.minLevel || 1, rarity: themeRarity(t), active: t.active !== false, sortOrder: 1000, config: { felt: t.felt, rim: t.rim, cardBack: t.cardBack, accent: t.accent }, themeAccess: t.access };
   }
   isThemeOwned(t, level, owned) { return this.themes.isOwned(t, level, owned); }
 
@@ -38,7 +38,7 @@ class StoreService {
     const p = await this.progression.profileTx(this.ds.manager, userId, false);
     const owned = new Set((await this.ds.getRepository('UserCosmetic').find({ where: { userId } })).map((r) => r.itemKey));
     const ownedThemes = new Set((await this.ds.getRepository('UserTheme').find({ where: { userId } })).map((r) => r.themeKey));
-    const rows = await this.ds.getRepository('StoreItem').find({ order: { sortOrder: 'ASC' } });
+    const rows = (await this.ds.getRepository('StoreItem').find({ order: { sortOrder: 'ASC' } })).filter((r) => r.type !== 'TABLE_THEME');
     const selected = {
       CARD_BACK: p.cardBack || DEFAULTS.CARD_BACK, CARD_FACE: p.cardFace || DEFAULTS.CARD_FACE,
       SUIT_COLORS: p.suitColors || DEFAULTS.SUIT_COLORS, TABLE_THEME: p.selectedTheme || 'classic-green',
@@ -50,9 +50,11 @@ class StoreService {
       if (!it.active && !isOwned) continue;
       out.push(this.decorate(it, { owned: isOwned, level: p.level, balance: w.balance, selected }));
     }
-    for (const t of THEMES) {
+    for (const t of await this.themes.all()) {
       const it = this.themeItem(t);
-      out.push(this.decorate(it, { owned: this.isThemeOwned(t, p.level, ownedThemes), level: p.level, balance: w.balance, selected }));
+      const isOwned = this.isThemeOwned(t, p.level, ownedThemes);
+      if (!it.active && !isOwned) continue;
+      out.push(this.decorate(it, { owned: isOwned, level: p.level, balance: w.balance, selected }));
     }
     return { balance: w.balance, level: p.level, selected, items: out };
   }

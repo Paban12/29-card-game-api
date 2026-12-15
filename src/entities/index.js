@@ -180,6 +180,9 @@ add(entity('Game', 'games', {
   jokerCount: i({ default: 1 }),
   jokerPoints: i(),
   jokerPriority: s(16, { nullable: true }),
+  matchStatus: s(12, { default: 'IN_PROGRESS' }), // IN_PROGRESS | COMPLETED
+  winnerTeam: s(1, { nullable: true }), // 'A' | 'B' (TEAM_A / TEAM_B)
+  redBlack: j(), // { A: { red, black }, B: { red, black } } game points won / lost per team
   gameRulesConfig: j(), // profile snapshot taken when the match starts; later admin edits never touch it
 }, { fks: { roomId: ['GameRoom', { nullable: true }], ruleProfileId: ['GameRuleProfile', { nullable: true }] }, indices: [['status'], ['roomId']] }));
 

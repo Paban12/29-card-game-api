@@ -12,7 +12,7 @@ const { PHASES, clone, nextSeat } = sm;
 function totalRoundsOf(profile, extraRounds = 0) {
   if (profile.matchMode === 'rounds') return profile.matchRounds + extraRounds;
   if (profile.matchMode === 'single') return 1;
-  return profile.maxRounds || null;
+  return null; // multi mode: no fixed number of rounds, the match ends at the win target (or the safety cap)
 }
 
 function createMatch(opts) {
@@ -22,6 +22,8 @@ function createMatch(opts) {
     profile,
     players: (o.players || []).map((p) => ({ ...p })),
     scores: { A: 0, B: 0 },
+    // Red = game points won, Black = game points lost (per team). Net score = red - black.
+    counts: { A: { red: 0, black: 0 }, B: { red: 0, black: 0 } },
     target: profile.targetScore,
     roundNumber: 1,
     dealerSeat: Number.isInteger(o.dealerSeat) ? o.dealerSeat : profile.firstDealerSeat,
@@ -35,7 +37,7 @@ function createMatch(opts) {
 }
 
 // Compact per-round record kept in match.history[].summary and exposed to clients.
-function summarizeRound(round, result, matchScoreAfter) {
+function summarizeRound(round, result, matchScoreAfter, counts) {
   return {
     round,
     dealerSeat: result.dealerSeat === undefined ? null : result.dealerSeat,
@@ -47,6 +49,7 @@ function summarizeRound(round, result, matchScoreAfter) {
     multiplier: result.multiplier,
     gamePointsDelta: { ...result.gamePointsDelta },
     matchScore: { A: matchScoreAfter.A, B: matchScoreAfter.B },
+    redBlack: counts ? JSON.parse(JSON.stringify(counts)) : undefined,
     hasTrumpPair: !!result.hasTrumpPair,
     pairOwnerTeam: result.pairOwnerTeam === undefined ? null : result.pairOwnerTeam,
     trumpSuit: result.trumpSuit === undefined ? null : result.trumpSuit,
@@ -80,10 +83,16 @@ function calculateMatchScore(matchState, gameResult) {
   const p = m.profile;
   m.scores.A += gameResult.gamePointsDelta.A;
   m.scores.B += gameResult.gamePointsDelta.B;
+  if (!m.counts) m.counts = { A: { red: 0, black: 0 }, B: { red: 0, black: 0 } };
+  for (const t of ['A', 'B']) {
+    const d = gameResult.gamePointsDelta[t];
+    if (d > 0) m.counts[t].red += d;
+    else if (d < 0) m.counts[t].black += -d;
+  }
   m.history.push({
     round: m.roundNumber,
     result: clone(gameResult),
-    summary: summarizeRound(m.roundNumber, gameResult, m.scores),
+    summary: summarizeRound(m.roundNumber, gameResult, m.scores, m.counts),
   });
   let winner = null;
   let draw = false;
@@ -105,13 +114,13 @@ function calculateMatchScore(matchState, gameResult) {
     winner = m.scores.A === m.scores.B ? gameResult.winnerTeam : m.scores.A > m.scores.B ? 'A' : 'B';
   }
   const events = [
-    { type: 'scoreUpdated', matchScore: { A: m.scores.A, B: m.scores.B, target: m.target }, visibleTo: 'all' },
+    { type: 'scoreUpdated', matchScore: { A: m.scores.A, B: m.scores.B, target: m.target }, redBlack: clone(m.counts), visibleTo: 'all' },
   ];
   if (winner || draw) {
     m.status = 'COMPLETED';
     m.winnerTeam = winner;
     m.draw = draw;
-    events.push({ type: 'matchCompleted', winnerTeam: winner, draw, scores: { ...m.scores }, visibleTo: 'all' });
+    events.push({ type: 'matchCompleted', winnerTeam: winner, draw, scores: { ...m.scores }, redBlack: clone(m.counts), roundsPlayed: m.history.length, visibleTo: 'all' });
   } else {
     m.roundNumber += 1;
     if (p.rotateDealer) m.dealerSeat = nextSeat(m.dealerSeat);

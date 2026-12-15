@@ -7,7 +7,9 @@ beforeAll(async () => {
   ctx = await boot({ TURN_TIMEOUT_SECONDS: '1', DOUBLE_TIMEOUT_SECONDS: '1', ROUND_DELAY_MS: '0' });
   const repo = ctx.ds.getRepository('GameRuleProfile');
   const row = await repo.findOne({ where: { isDefault: true } });
-  await repo.update({ id: row.id }, { config: { ...row.config, matchRounds: 2 } });
+  await repo.update({ id: row.id }, { config: { ...row.config } });
+  // short match through the safety cap: the higher score wins after 2 rounds (winTarget stays out of reach)
+  await ctx.app.get(require('../../src/modules/settings').SettingsService).set('game.settings', { winTarget: 12, maxRounds: 2 });
 });
 afterAll(async () => { if (ctx) await ctx.close(); });
 

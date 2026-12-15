@@ -15,7 +15,7 @@ function deepFreeze(o) {
 
 const DEFAULT_RULE_PROFILE = deepFreeze({
   name: 'Standard 29',
-  profileVersion: 3,
+  profileVersion: 4,
   minBid: 16,
   maxBid: 28,
   bidStep: 1,
@@ -34,14 +34,14 @@ const DEFAULT_RULE_PROFILE = deepFreeze({
   lastTrickBonus: 1,
   rankOrder: ['J', '9', 'A', '10', 'K', 'Q', '8', '7'], // strongest first
   cardPoints: { J: 3, 9: 2, A: 1, 10: 1, K: 0, Q: 0, 8: 0, 7: 0 },
-  matchMode: 'rounds', // rounds (fixed matchRounds) | multi (target score) | single (one round)
+  matchMode: 'multi', // multi (first to +targetScore, default) | rounds (legacy fixed matchRounds, not used by room games) | single (one round)
   matchRounds: 6,
   tieBreak: 'EXTRA_ROUND', // EXTRA_ROUND | DRAW
   maxExtraRounds: 1,
   firstDealerSeat: 0, // round r dealer = (firstDealerSeat + r - 1) % 4
   roundDelayMs: 3000, // pause before the next round starts automatically
-  targetScore: 6,
-  maxRounds: 0, // 0 = unlimited (multi mode)
+  targetScore: 6, // win target: a team wins at net +targetScore, or when the other team reaches -targetScore
+  maxRounds: 50, // safety cap (multi mode): after this many rounds the higher score wins; 0 = unlimited
   gamePointsOnSuccess: 1,
   gamePointsOnFailure: 1,
   rotateDealer: true,

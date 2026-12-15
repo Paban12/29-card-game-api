@@ -264,8 +264,17 @@ class DailyRewardService {
 class ThemesService {
   constructor(ds, wallet, progression) { Object.assign(this, { ds, wallet, progression }); }
 
-  find(key) {
-    const t = THEMES.find((x) => x.key === key);
+  /** Built-in themes plus the admin-editable TABLE_THEME rows of store_items (price, level, rarity, on/off). */
+  async all() {
+    const rows = await this.ds.getRepository('StoreItem').find({ where: { type: 'TABLE_THEME' }, order: { sortOrder: 'ASC' } });
+    const extra = rows.map((r) => ({
+      key: r.key, name: r.name, description: r.description || '', access: 'COIN', price: r.price, minLevel: r.minLevel, rarity: r.rarity, active: !!r.active,
+      ...(r.config || {}),
+    }));
+    return [...THEMES.map((t) => ({ active: true, ...t })), ...extra];
+  }
+  async find(key) {
+    const t = (await this.all()).find((x) => x.key === key);
     if (!t) throw notFound('Theme not found', 'THEME_NOT_FOUND');
     return t;
   }
@@ -280,10 +289,12 @@ class ThemesService {
     const p = await this.progression.profileTx(this.ds.manager, userId, false);
     const rows = await this.ds.getRepository('UserTheme').find({ where: { userId } });
     const ownedKeys = new Set(rows.map((r) => r.themeKey));
-    const selected = this.isOwned(this.find(p.selectedTheme || 'classic-green'), p.level, ownedKeys) ? p.selectedTheme || 'classic-green' : 'classic-green';
+    const all = await this.all();
+    const cur = all.find((x) => x.key === (p.selectedTheme || 'classic-green'));
+    const selected = cur && this.isOwned(cur, p.level, ownedKeys) ? cur.key : 'classic-green';
     return {
       selected, balance: w.balance, level: p.level,
-      themes: THEMES.map((t) => {
+      themes: all.filter((t) => t.active || ownedKeys.has(t.key)).map((t) => {
         const owned = this.isOwned(t, p.level, ownedKeys);
         return { ...t, owned, selected: t.key === selected, levelOk: p.level >= t.minLevel, canBuy: !owned && t.access === 'COIN' && p.level >= t.minLevel && w.balance >= t.price };
       }),
@@ -291,7 +302,8 @@ class ThemesService {
   }
 
   async buy(userId, key) {
-    const theme = this.find(key);
+    const theme = await this.find(key);
+    if (theme.active === false) throw badRequest('This theme is not for sale', 'ITEM_INACTIVE');
     if (theme.access !== 'COIN') throw badRequest('This theme cannot be bought', 'THEME_NOT_PURCHASABLE');
     return this.wallet.run(userId, async (em, ctx) => {
       const p = await this.progression.profileTx(em, userId);
@@ -305,7 +317,7 @@ class ThemesService {
   }
 
   async select(userId, key) {
-    const theme = this.find(key);
+    const theme = await this.find(key);
     return this.wallet.run(userId, async (em) => {
       const p = await this.progression.profileTx(em, userId);
       const owned = !!(await em.getRepository('UserTheme').findOne({ where: { userId, themeKey: key } }));

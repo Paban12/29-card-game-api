@@ -135,7 +135,7 @@ class RobotTurnService {
       const snap = g.snapshot;
       await this.consider({
         gameId: g.id, version: g.version, status: g.status, phase: g.phase, players: snap.match.players,
-        turnSeat: require('../game/game.service').turnSeatOf(snap.engine),
+        turnSeat: require('../game/game.service').turnSeatOf(snap.engine), gateUntil: require('../game/game.service').GameService.prototype.gateUntil(snap) || null,
       });
     }
   }
@@ -156,7 +156,7 @@ class RobotTurnService {
         forced = Array.isArray(view.legalCards) && view.legalCards.length === 1;
       }
     }
-    const pauseLeft = p.trickPauseUntil ? Math.max(0, p.trickPauseUntil - Date.now()) : 0;
+    const pauseLeft = p.gateUntil ? Math.max(0, p.gateUntil - Date.now()) : 0;
     const delay = thinkDelay(cfg, forced ? 'quick' : p.phase === 'GAME_PLAYING' ? 'hard' : 'normal') + pauseLeft;
     this.sched.set(p.gameId, delay, () => this.act(p.gameId, p.version, p.turnSeat, delay).catch(() => {}));
   }
@@ -166,8 +166,9 @@ class RobotTurnService {
     const game = await this.games.load(gameId).catch(() => null);
     if (!game || game.status !== 'PLAYING' || game.version !== version) return; // stale; a newer change event reschedules
     const snap = game.snapshot;
-    if (snap.trickPauseUntil && Date.now() < snap.trickPauseUntil) { // never act before the trick-win pause ends
-      this.sched.set(gameId, snap.trickPauseUntil - Date.now() + 5, () => this.act(gameId, version, seat, delay).catch(() => {}));
+    const gate = this.games.gateUntil(snap);
+    if (gate && Date.now() < gate) { // never act before the trick-win / event pause ends
+      this.sched.set(gameId, gate - Date.now() + 5, () => this.act(gameId, version, seat, delay).catch(() => {}));
       return;
     }
     const player = snap.match.players[seat];
@@ -203,7 +204,7 @@ class RobotTimeoutService {
       const snap = g.snapshot;
       await this.consider({
         gameId: g.id, version: g.version, status: g.status, players: snap.match.players,
-        turnSeat: require('../game/game.service').turnSeatOf(snap.engine),
+        turnSeat: require('../game/game.service').turnSeatOf(snap.engine), gateUntil: require('../game/game.service').GameService.prototype.gateUntil(snap) || null,
       });
     }
   }
@@ -216,7 +217,7 @@ class RobotTimeoutService {
     if (!player || player.isRobot) { this.sched.clear(p.gameId); return; }
     const gs = await this.settings.get('game.settings');
     const secs = p.phase === 'DOUBLING' && p.profile && Number.isFinite(p.profile.doubleTimeoutSeconds) ? p.profile.doubleTimeoutSeconds : gs.turnTimeoutSeconds;
-    const ms = secs * 1000 + (p.trickPauseUntil ? Math.max(0, p.trickPauseUntil - Date.now()) : 0);
+    const ms = secs * 1000 + (p.gateUntil ? Math.max(0, p.gateUntil - Date.now()) : 0);
     this.sched.set(p.gameId, ms, () => this.fire(p.gameId, p.version, p.turnSeat).catch(() => {}));
   }
 
@@ -225,7 +226,7 @@ class RobotTimeoutService {
     const game = await this.games.load(gameId).catch(() => null);
     if (!game || game.status !== 'PLAYING' || game.version !== version) return;
     const snap = game.snapshot;
-    if (snap.trickPauseUntil && Date.now() < snap.trickPauseUntil) return;
+    if (Date.now() < this.games.gateUntil(snap)) return;
     const view = this.games.viewFor(game, snap, seat);
     // a double / redouble window that times out is a decline
     const action = snap.engine.phase === 'DOUBLING' ? { type: 'decline' } : this.decisions.decide(view, 'EASY', snap.match.profile);

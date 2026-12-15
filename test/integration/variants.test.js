@@ -230,7 +230,7 @@ test('a joker-pick turn that times out is auto-picked; robots play full variant 
   const gameId = res.body.data.gameId;
   const completed = await done;
   await putCfg(std.config);
-  expect(completed.rounds.length).toBeGreaterThanOrEqual(6);
+  expect(completed.rounds.length).toBeGreaterThanOrEqual(3);
   expect(s.log.some((l) => l.event === 'joker:selected')).toBe(true);
   const rounds = s.log.filter((l) => l.event === 'round:completed').map((l) => l.payload);
   expect(rounds.length).toBe(completed.rounds.length);

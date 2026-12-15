@@ -87,6 +87,11 @@ class GameService {
     view.matchScore = { A: snap.match.scores.A, B: snap.match.scores.B, target: snap.match.target };
     view.round = st.roundNumber;
     view.totalRounds = snap.match.totalRounds;
+    view.winTarget = snap.match.target;
+    view.maxRounds = snap.match.profile.maxRounds;
+    view.redBlack = snap.match.counts || { A: { red: 0, black: 0 }, B: { red: 0, black: 0 } };
+    view.matchStatus = snap.match.status;
+    view.winnerTeam = snap.match.winnerTeam || null;
     view.roundResults = snap.match.history.map((h) => h.summary);
     view.playDirection = 'ANTICLOCKWISE';
     view.multiplier = st.doubling ? st.doubling.multiplier : 1;
@@ -98,10 +103,17 @@ class GameService {
     const pauseLeft = snap.trickPauseUntil ? Math.max(0, snap.trickPauseUntil - Date.now()) : 0;
     view.trickPauseUntil = pauseLeft > 0 ? new Date(snap.trickPauseUntil).toISOString() : null;
     view.trickPauseRemainingMs = pauseLeft;
+    // event hold: server-authoritative pause after a round / match result, trump reveal, pair, double or bid announcement
+    const holdLeft = snap.holdUntil ? Math.max(0, snap.holdUntil - Date.now()) : 0;
+    view.holdKind = holdLeft > 0 ? snap.holdKind || null : null;
+    view.holdSeq = snap.holdSeq || 0;
+    view.holdUntil = holdLeft > 0 ? new Date(snap.holdUntil).toISOString() : null;
+    view.holdRemainingMs = holdLeft;
+    view.holdInfo = holdLeft > 0 ? snap.holdInfo || null : null;
     view.serverNow = new Date().toISOString();
     view.status = game.status;
     view.result = snap.betweenRounds ? null : snap.result || null;
-    view.lastRoundResult = snap.betweenRounds ? st.result || null : null;
+    view.lastRoundResult = snap.betweenRounds || (game.status === 'COMPLETED' && holdLeft > 0) ? st.result || null : null;
   }
   publicView(game, snap) {
     const st = snap.engine;
@@ -172,6 +184,10 @@ class GameService {
       profile.turnTimeoutSeconds = gs.turnTimeoutSeconds || profile.turnTimeoutSeconds;
       if (Number.isFinite(gs.doubleTimeoutSeconds)) profile.doubleTimeoutSeconds = gs.doubleTimeoutSeconds;
       if (Number.isFinite(gs.roundDelayMs)) profile.roundDelayMs = gs.roundDelayMs;
+      // Match ending: first team to +winTarget (or opponents at -winTarget). Taken from the admin settings when the match starts and never changed mid-match.
+      profile.matchMode = 'multi';
+      if (Number.isInteger(gs.winTarget) && gs.winTarget > 0) profile.targetScore = gs.winTarget;
+      if (Number.isInteger(gs.maxRounds) && gs.maxRounds > 0) profile.maxRounds = gs.maxRounds;
       const dealerSeat = profile.firstDealerSeat;
       const match = E.createMatch({ players, profile, dealerSeat });
       const first = E.createGameWithEvents({
@@ -214,6 +230,12 @@ class GameService {
   trickPauseMs(gs) { return Number.isFinite(gs.trickPauseMs) ? Math.max(0, gs.trickPauseMs) : 7000; }
 
   /** Turn deadline; rom (epoch ms) lets the timer start after a trick-win pause. */
+  /** Pause (ms) after round/match result, trump reveal, pair, double and bid-won announcements. */
+  eventDelayMs(gs) { return Number.isFinite(gs.eventDelayMs) ? Math.max(0, Math.min(15000, gs.eventDelayMs)) : 5000; }
+
+  /** Epoch ms until which nobody may act: the later of the trick-win pause and the event hold. */
+  gateUntil(snap) { return Math.max((snap && snap.trickPauseUntil) || 0, (snap && snap.holdUntil) || 0); }
+
   deadline(state, gs, profile, from = Date.now()) {
     if (!state || state.phase === 'GAME_COMPLETED') return null;
     if (state.phase === 'DOUBLING') {
@@ -262,6 +284,7 @@ class GameService {
       if (done) done._tricks = JSON.parse(JSON.stringify(state.completedTricks));
       const m = E.calculateMatchScore(match, state.result);
       match = m.state; events.push(...m.events);
+      if (done) { done.redBlack = JSON.parse(JSON.stringify(match.counts)); done.winTarget = match.target; done.matchCompleted = match.status === 'COMPLETED'; }
       if (match.status === 'COMPLETED') finished = true; else betweenRounds = true;
     }
     return { state, match, events, finished, betweenRounds };
@@ -284,9 +307,10 @@ class GameService {
         if (seat === null) throw forbidden('You are not a player in this game', 'NOT_PARTICIPANT');
       }
       const source = opts.source || (actor.userId ? 'human' : 'robot');
-      if (source === 'human' && action.type !== 'pair' && snap.trickPauseUntil && Date.now() < snap.trickPauseUntil) {
-        await this.audit(gameId, actor.userId, seat, action.type, actionId, false, 'TRICK_PAUSE', source);
-        throw conflict('Trick result is showing - your turn starts in a moment', 'TRICK_PAUSE');
+      if (source === 'human' && action.type !== 'pair' && Date.now() < this.gateUntil(snap)) {
+        const code = snap.trickPauseUntil && Date.now() < snap.trickPauseUntil ? 'TRICK_PAUSE' : 'EVENT_PAUSE';
+        await this.audit(gameId, actor.userId, seat, action.type, actionId, false, code, source);
+        throw conflict('A result is showing - your turn starts in a moment', code);
       }
       const kvKey = `act:${gameId}:${actionId}`;
       if ((game.actionIds || []).includes(actionId) || !(await this.kv.setNx(kvKey, 6 * 3600))) {
@@ -321,19 +345,28 @@ class GameService {
     const gs = await this.settings.get('game.settings');
     const finished = adv.finished;
     let resultSummary = null;
-    if (finished) {
-      const rounds = adv.match.history.map((h) => h.summary);
-      resultSummary = {
-        winnerTeam: adv.match.winnerTeam, draw: !!adv.match.draw, scoreA: adv.match.scores.A, scoreB: adv.match.scores.B,
-        matchScore: { A: adv.match.scores.A, B: adv.match.scores.B }, roundsPlayed: rounds.length, rounds,
-      };
-      nextSnap.result = resultSummary;
-    }
     const pauseMs = adv.events.some((e) => e.type === 'trickCompleted') ? this.trickPauseMs(gs) : 0;
     const pauseUntil = pauseMs > 0 ? Date.now() + pauseMs : null;
     nextSnap.trickPauseUntil = pauseUntil;
+    // Event hold: one consistent server-side pause (eventDelayMs) before the next step. Nobody (humans, robots, timers) acts meanwhile.
+    const hold = this.eventHold(adv, this.eventDelayMs(gs), pauseUntil);
+    nextSnap.holdUntil = hold ? hold.until : (prevSnap.holdUntil && prevSnap.holdUntil > Date.now() ? prevSnap.holdUntil : null);
+    nextSnap.holdKind = hold ? hold.kind : (nextSnap.holdUntil ? prevSnap.holdKind || null : null);
+    nextSnap.holdInfo = hold ? hold.info : (nextSnap.holdUntil ? prevSnap.holdInfo || null : null);
+    nextSnap.holdSeq = (prevSnap.holdSeq || 0) + (hold ? 1 : 0);
+    if (finished) {
+      const rounds = adv.match.history.map((h) => h.summary);
+      resultSummary = {
+        matchStatus: 'COMPLETED', winnerTeam: adv.match.winnerTeam, winnerTeamKey: adv.match.winnerTeam ? `TEAM_${adv.match.winnerTeam}` : null,
+        draw: !!adv.match.draw, scoreA: adv.match.scores.A, scoreB: adv.match.scores.B,
+        matchScore: { A: adv.match.scores.A, B: adv.match.scores.B }, redBlack: adv.match.counts, winTarget: adv.match.target, maxRounds: adv.match.profile.maxRounds,
+        roundsPlayed: rounds.length, rounds, finalResultAt: nextSnap.holdUntil ? new Date(nextSnap.holdUntil).toISOString() : null,
+        endReason: Math.abs(adv.match.scores.A) >= adv.match.target || Math.abs(adv.match.scores.B) >= adv.match.target ? 'WIN_TARGET' : 'MAX_ROUNDS',
+      };
+      nextSnap.result = resultSummary;
+    }
     nextSnap.betweenRounds = !!adv.betweenRounds;
-    nextSnap.nextRoundAt = adv.betweenRounds ? (pauseUntil || Date.now()) + Math.max(0, adv.match.profile.roundDelayMs || 0) : null;
+    nextSnap.nextRoundAt = adv.betweenRounds ? (nextSnap.holdUntil || pauseUntil || Date.now()) + Math.max(0, adv.match.profile.roundDelayMs || 0) : null;
     const nextVersion = game.version + 1;
     const ids = [...(game.actionIds || []), ...(info.actionId ? [info.actionId] : [])].slice(-300);
     const patch = {
@@ -341,8 +374,9 @@ class GameService {
       matchScore: { A: adv.match.scores.A, B: adv.match.scores.B, target: adv.match.target },
       dealerSeat: nextSnap.engine.dealerSeat, roundNumber: nextSnap.engine.roundNumber,
       // declaring a pair is not a turn action: it must not restart the turn timer
-      turnDeadline: finished || adv.betweenRounds ? null : info.actionType === 'pair' ? game.turnDeadline : this.deadline(nextSnap.engine, gs, adv.match.profile, pauseUntil || Date.now()),
+      turnDeadline: finished || adv.betweenRounds ? null : info.actionType === 'pair' ? game.turnDeadline : this.deadline(nextSnap.engine, gs, adv.match.profile, Math.max(this.gateUntil(nextSnap), Date.now())),
       status: finished ? 'COMPLETED' : 'PLAYING', endedAt: finished ? new Date() : null,
+      matchStatus: adv.match.status, winnerTeam: adv.match.winnerTeam || null, redBlack: adv.match.counts,
     };
     await this.ds.transaction(async (em) => {
       const res = await em.getRepository('Game').update({ id: game.id, version: game.version }, patch);
@@ -366,6 +400,28 @@ class GameService {
     if (adv.betweenRounds) this.scheduleNextRound(game.id, Math.max(0, nextSnap.nextRoundAt - Date.now()));
     if (finished) await this.afterFinish(fresh, nextSnap, resultSummary);
     return fresh;
+  }
+
+  /**
+   * Which announcement (if any) the clients must show, and until when the server holds the game.
+   * Match/round results wait for the trick-win message first; other announcements start now.
+   */
+  eventHold(adv, delay, trickUntil) {
+    if (!(delay > 0)) return null;
+    const ev = (t) => adv.events.find((e) => e.type === t);
+    const now = Date.now();
+    const base = trickUntil || now;
+    if (adv.finished) return { kind: 'MATCH_RESULT', until: base + delay, info: null };
+    if (adv.betweenRounds) return { kind: 'ROUND_RESULT', until: base + delay, info: null };
+    const rev = ev('trumpRevealed');
+    if (rev) return { kind: 'TRUMP_REVEAL', until: now + delay, info: { seat: rev.seat, suit: rev.suit, reason: rev.reason } };
+    const pair = ev('pairDeclared');
+    if (pair) return { kind: 'PAIR', until: now + delay, info: { seat: pair.declaredBySeat === undefined ? null : pair.declaredBySeat, pairOwnerTeam: pair.pairOwnerTeam === undefined ? null : pair.pairOwnerTeam } };
+    const dbl = adv.events.find((e) => e.type === 'doubleUpdated' && (e.state === 'DOUBLED' || e.state === 'REDOUBLED'));
+    if (dbl) return { kind: 'DOUBLE', until: now + delay, info: { state: dbl.state, multiplier: dbl.multiplier, by: dbl.by } };
+    const bid = adv.events.find((e) => e.type === 'biddingCompleted' && !e.allPass);
+    if (bid) return { kind: 'BID_WON', until: now + delay, info: { seat: bid.declarerSeat, amount: bid.amount } };
+    return null;
   }
 
   async finalize(em, game, snap, result) {
@@ -544,7 +600,7 @@ class GameService {
     const clean = events.map((e) => { const { _tricks, ...rest } = e; return rest; });
     this.bus.publish('game.changed', {
       gameId: game.id, roomId: game.roomId, version: game.version, phase: st.phase, status: game.status,
-      turnSeat: turnSeatOf(st), turnDeadline: game.turnDeadline || null, trickPauseUntil: snap.trickPauseUntil || null,
+      turnSeat: turnSeatOf(st), turnDeadline: game.turnDeadline || null, trickPauseUntil: snap.trickPauseUntil || null, gateUntil: this.gateUntil(snap) || null, holdUntil: snap.holdUntil || null, holdKind: snap.holdKind || null,
       players: snap.match.players.map((p) => ({ seat: p.seat, userId: p.userId, isRobot: p.isRobot, robotDifficulty: p.robotDifficulty, username: p.username })),
       events: clean, views, publicState: this.publicView(game, snap), profile: snap.match.profile, ...extra,
     });
@@ -693,6 +749,7 @@ class GameService {
     const players = await this.playersOf(gameId);
     const det = r.details || {};
     return { gameId, status: game.status, winnerTeam: r.winnerTeam, draw: !!det.draw, scoreA: r.scoreA, scoreB: r.scoreB, matchScore: { A: r.scoreA, B: r.scoreB },
+      matchStatus: 'COMPLETED', winnerTeamKey: r.winnerTeam ? `TEAM_${r.winnerTeam}` : null, redBlack: det.redBlack || null, winTarget: det.winTarget || null, maxRounds: det.maxRounds || null, endReason: det.endReason || null,
       rounds: det.rounds || [], roundsPlayed: r.rounds, roundResults: det.rounds || [], details: det, endedAt: r.endedAt,
       players: players.map((p) => ({ seat: p.seat, team: p.team, userId: p.userId, username: p.username, isRobot: p.isRobot, won: p.team === r.winnerTeam })) };
   }

@@ -49,7 +49,7 @@ describe('complete games', () => {
     for (let i = 0; i < 4; i++) expect((await emit(socks[i], 'playerReady', { roomId, ready: true })).success).toBe(true);
     const completed = await done;
     expect(['A', 'B', null]).toContain(completed.winnerTeam);
-    expect(completed.rounds.length).toBeGreaterThanOrEqual(6);
+    expect(completed.rounds.length).toBeGreaterThanOrEqual(3); // suites boot with WIN_TARGET=3 to stay fast
 
     const room = (await api(ctx, users[0]).get(`/rooms/${roomId}`)).body.data;
     expect(room.gameId).toBeTruthy();
