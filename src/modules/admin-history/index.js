@@ -275,7 +275,7 @@ class AdminHistoryController {
   timeline(id, q) { return this.svc.timeline(id, q); }
   @Get('dashboard/insights') @perm('dashboard.view')
   insights() { return this.svc.insights(); }
-  @Post('broadcast') @HttpCode(200) @perm('settings.edit')
+  @Post('broadcast') @HttpCode(200) @perm('broadcast.send')
   @Bind(Req(), Body(v({ title: { min: 2, max: 120 }, body: { required: false, max: 500 } })))
   broadcast(req, b) { return this.svc.broadcast(req, b); }
 }

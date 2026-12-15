@@ -485,7 +485,7 @@ class RewardsAdminController {
     return { __raw: { success: true, data: { ...w, level: await this.progression.levelStatus(id), transactions: rows.map(txJson) }, meta: { page, limit, total } } };
   }
 
-  @Post('users/:id/wallet/adjust') @HttpCode(200) @perm('users.edit')
+  @Post('users/:id/wallet/adjust') @HttpCode(200) @perm('wallet.adjust')
   @Bind(Req(), Param('id'), Body(v({ amount: { type: 'int', min: -1000000, max: 1000000 }, reason: { type: 'string', min: 3, max: 200 } })))
   async adjust(req, id, body) {
     await this.userOrFail(id);

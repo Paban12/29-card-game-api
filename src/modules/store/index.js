@@ -103,6 +103,20 @@ class StoreService {
     });
   }
 
+  /** Real purchase totals from the coin ledger: per item key { purchases, coins } plus overall totals. */
+  async adminStats() {
+    const rows = await this.ds.getRepository('CoinTransaction').createQueryBuilder('c')
+      .select('c.refId', 'key').addSelect('COUNT(*)', 'purchases').addSelect('COALESCE(SUM(-c.amount), 0)', 'coins')
+      .where('c.type IN (:...types)', { types: ['STORE_PURCHASE', 'THEME_PURCHASE'] }).groupBy('c.refId').getRawMany();
+    const items = {};
+    let purchases = 0; let coins = 0;
+    for (const r of rows) {
+      items[r.key] = { purchases: Number(r.purchases), coins: Number(r.coins) };
+      purchases += Number(r.purchases); coins += Number(r.coins);
+    }
+    return { purchases, coins, items };
+  }
+
   async adminList() {
     const rows = await this.ds.getRepository('StoreItem').find({ order: { sortOrder: 'ASC' } });
     return rows.map(itemJson);
@@ -142,6 +156,8 @@ class StoreAdminController {
   constructor(store, audit) { Object.assign(this, { store, audit }); }
   @Get('store/items') @perm('settings.view')
   list() { return this.store.adminList(); }
+  @Get('store/stats') @perm('settings.view')
+  stats() { return this.store.adminStats(); }
   @Put('store/items/:key') @perm('settings.edit')
   @Bind(Req(), Param('key'), Body(v({
     name: { type: 'string', min: 2, max: 60, required: false }, description: { type: 'string', min: 0, max: 255, required: false },

@@ -325,7 +325,20 @@ add(entity('Notification', 'notifications', {
   body: s(500, { nullable: true }),
   data: j(),
   readAt: d(),
-}, { fks: { userId: ['User'] }, indices: [['userId', 'readAt']], noUpdated: true }));
+  broadcastId: s(64, { nullable: true }), // set for admin broadcasts so a broadcast can be recalled
+}, { fks: { userId: ['User'] }, indices: [['userId', 'readAt'], ['broadcastId']], noUpdated: true }));
+
+add(entity('Broadcast', 'broadcasts', {
+  title: s(120),
+  body: s(500, { nullable: true }),
+  kind: s(12, { default: 'INFO' }), // INFO | PROMO | MAINTENANCE | REWARD
+  coinReward: i(), // coins each recipient can claim once (0 = none)
+  audience: j(), // the audience definition that was used (for resend / history)
+  recipients: i(),
+  claimed: i(),
+  status: s(10, { default: 'SENT' }),
+  sourceId: s(64, { nullable: true }), // set when this is a resend of another broadcast
+}, { fks: { adminId: ['Admin', { nullable: true }] }, indices: [['createdAt']] }));
 
 add(entity('UserActivityLog', 'user_activity_logs', {
   action: s(60),
@@ -405,6 +418,10 @@ add(entity('MissionTemplate', 'mission_templates', {
   metric: s(24), // GAMES_PLAYED|GAMES_WON|ROUNDS_WON|JACK_TRICKS|BID_20
   target: i({ default: 1 }),
   rewardCoins: i(),
+  xpReward: i(),
+  difficulty: s(10, { default: 'EASY' }), // EASY | MEDIUM | HARD
+  startDate: s(10, { nullable: true }), // inclusive YYYY-MM-DD in the rewards timezone
+  endDate: s(10, { nullable: true }),
   active: b(true),
   sortOrder: i(),
 }));
@@ -415,6 +432,7 @@ add(entity('UserMission', 'user_missions', {
   progress: i(),
   target: i({ default: 1 }),
   rewardCoins: i(),
+  xpReward: i(),
   claimedAt: d(),
 }, { fks: { userId: ['User'] }, uniques: [['userId', 'day', 'templateKey']], indices: [['userId', 'day']] }));
 

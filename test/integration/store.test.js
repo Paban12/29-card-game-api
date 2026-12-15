@@ -98,4 +98,16 @@ describe('cosmetic store', () => {
     expect((await catalog(u)).items.find((i) => i.key === 'rose-lace')).toBeUndefined();
     expect((await ctx.http.get('/api/admin/store/items').set(adm.auth)).body.data.length).toBeGreaterThanOrEqual(19);
   });
-});
+
+  test('admin stats: purchase counts and coins per item come from the ledger', async () => {
+    const admin = await adminLogin(ctx);
+    const before = (await ctx.http.get('/api/admin/store/stats').set(admin.auth)).body.data;
+    const u = await registerUser(ctx, 'stat');
+    await api(ctx, u).post('/store/ocean-blue/buy');
+    await api(ctx, u).post('/store/ocean-blue/buy'); // repeat never charges twice
+    const after = (await ctx.http.get('/api/admin/store/stats').set(admin.auth)).body.data;
+    expect(after.purchases).toBe(before.purchases + 1);
+    expect(after.coins).toBe(before.coins + 150);
+    expect(after.items['ocean-blue'].purchases).toBe(((before.items['ocean-blue'] || {}).purchases || 0) + 1);
+    expect((await ctx.http.get('/api/admin/store/stats')).status).toBe(401);
+  });});

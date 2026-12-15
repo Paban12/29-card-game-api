@@ -8,6 +8,7 @@ const { RoomsModule } = require('../rooms');
 const { SettingsModule, SettingsService } = require('../settings');
 const { AdminService } = require('./admin.service');
 const { badRequest } = require('../../common/errors');
+const { MaintenanceService } = require('../maintenance');
 
 /** Admin game settings validation (only the keys present are checked). */
 function checkGameSettings(g) {
@@ -20,14 +21,30 @@ function checkGameSettings(g) {
   rng('eventDelayMs', 0, 15000);
 }
 
+/** Maintenance fields of general.settings (the rest of the object is passed through). */
+function checkGeneralSettings(g) {
+  const fail = (field, message) => { throw badRequest(message, 'INVALID_SETTING', [{ field, message }]); };
+  if (g.maintenanceMessage !== undefined && (typeof g.maintenanceMessage !== 'string' || g.maintenanceMessage.length > 300)) fail('maintenanceMessage', 'Maintenance message must be text of at most 300 characters');
+  if (g.maintenanceEndsAt) {
+    const t = Date.parse(g.maintenanceEndsAt);
+    if (Number.isNaN(t)) fail('maintenanceEndsAt', 'End time is not a valid date');
+    if (g.maintenanceMode && t <= Date.now()) fail('maintenanceEndsAt', 'End time must be in the future');
+  }
+  if (g.maintenanceAllowList !== undefined) {
+    const l = g.maintenanceAllowList;
+    if (!Array.isArray(l) || l.length > 20) fail('maintenanceAllowList', 'Allow-list must be a list of at most 20 usernames');
+    if (l.some((u) => typeof u !== 'string' || !/^[A-Za-z0-9_.-]{3,30}$/.test(u))) fail('maintenanceAllowList', 'Usernames must be 3-30 letters, digits, _ . -');
+  }
+}
+
 const perm = (...perms) => Secured({ type: 'admin', perms });
 
 @ApiTags('admin')
 @ApiBearerAuth()
 @Controller('admin')
-@Dependencies(AdminService, SettingsService, AuditService)
+@Dependencies(AdminService, SettingsService, AuditService, MaintenanceService)
 class AdminController {
-  constructor(admin, settings, audit) { Object.assign(this, { admin, settings, audit }); }
+  constructor(admin, settings, audit, maintenance) { Object.assign(this, { admin, settings, audit, maintenance }); }
 
   // ---- dashboard
   @Get('dashboard/stats') @perm('dashboard.view')
@@ -116,10 +133,17 @@ class AdminController {
     for (const [k, val] of Object.entries(body || {})) {
       if (!allowed.includes(k) || typeof val !== 'object' || val === null) continue;
       if (k === 'game.settings') checkGameSettings(val);
+      if (k === 'general.settings') {
+        const merged = { ...(await this.settings.get(k)), ...val };
+        if (val.maintenanceAllowList) val.maintenanceAllowList = val.maintenanceAllowList.map((u) => u.trim());
+        if (val.maintenanceEndsAt === '') val.maintenanceEndsAt = null;
+        if (Object.keys(val).some((key) => key.startsWith('maintenance'))) checkGeneralSettings(merged); // other general edits never trip on an old end time
+      }
       const before = await this.settings.get(k);
       out[k] = await this.settings.set(k, val);
       await this.audit.admin(req, 'settings.update', 'AppSettings', k, before, out[k]);
     }
+    if (out['general.settings']) await this.maintenance.announce();
     return { ...(await this.settings.all()) };
   }
   @Get('settings/rule-profiles') @perm('settings.view')

@@ -140,10 +140,27 @@ class PresenceService {
 }
 Injectable()(PresenceService);
 
+/** Short-lived cache of each admin's live status + permissions, so deactivation and role edits apply within seconds. */
+const adminCache = new Map();
+const clearAdminCache = () => adminCache.clear();
+
 /** Bearer JWT guard driven by @Secured metadata. */
 class JwtGuard {
-  constructor(reflector, tokens) { this.reflector = reflector; this.tokens = tokens; }
-  canActivate(context) {
+  constructor(reflector, tokens, ds) { this.reflector = reflector; this.tokens = tokens; this.ds = ds; }
+  /** Current { status, role, permissions } of an admin (not the possibly stale ones inside the token). */
+  async liveAdmin(id) {
+    const hit = adminCache.get(id);
+    if (hit && hit.exp > Date.now()) return hit.value;
+    const admin = await this.ds.getRepository('Admin').findOne({ where: { id }, relations: ['role'] });
+    let value = null;
+    if (admin) {
+      const rps = await this.ds.getRepository('RolePermission').find({ where: { roleId: admin.roleId }, relations: ['permission'] });
+      value = { status: admin.status, role: admin.role.key, permissions: rps.map((r) => r.permission.key) };
+    }
+    adminCache.set(id, { value, exp: Date.now() + 3000 });
+    return value;
+  }
+  async canActivate(context) {
     const req = context.switchToHttp().getRequest();
     const meta = this.reflector.getAllAndOverride('secured', [context.getHandler(), context.getClass()]) || {};
     const header = req.headers.authorization || '';
@@ -157,6 +174,11 @@ class JwtGuard {
     }
     const type = meta.type || 'user';
     if (type !== 'any' && claims.type !== type) throw forbidden('Wrong token type', 'WRONG_TOKEN_TYPE');
+    if (claims.type === 'admin') {
+      const live = await this.liveAdmin(claims.sub);
+      if (!live || live.status !== 'ACTIVE') throw unauthorized('Admin account disabled', 'ACCOUNT_INACTIVE');
+      claims = { ...claims, role: live.role, permissions: live.permissions };
+    }
     if (meta.perms && meta.perms.length) {
       const have = claims.permissions || [];
       const ok = claims.role === 'SUPER_ADMIN' || meta.perms.every((p) => have.includes(p));
@@ -166,7 +188,7 @@ class JwtGuard {
     return true;
   }
 }
-Dependencies(Reflector, TokenService)(JwtGuard);
+Dependencies(Reflector, TokenService, DataSource)(JwtGuard);
 Injectable()(JwtGuard);
 
 /** @Secured({type:'user'|'admin'|'any', perms:[..]}) */
@@ -179,4 +201,4 @@ Module({
   exports: [EventBus, KvService, TokenService, AuditService, JwtGuard, PresenceService],
 })(CoreModule);
 
-module.exports = { CoreModule, EventBus, KvService, TokenService, AuditService, JwtGuard, Secured, sha256, PresenceService };
+module.exports = { clearAdminCache, CoreModule, EventBus, KvService, TokenService, AuditService, JwtGuard, Secured, sha256, PresenceService };

@@ -2,7 +2,7 @@
 const { Module, Injectable, Dependencies, Controller, Get, Post, Put, Bind, Req, Param, Body } = require('@nestjs/common');
 const { ApiTags, ApiBearerAuth } = require('@nestjs/swagger');
 const { DataSource, In } = require('typeorm');
-const { Secured, AuditService } = require('../../core/core.module');
+const { Secured, AuditService, clearAdminCache } = require('../../core/core.module');
 const { v } = require('../../common/validate');
 const { notFound, conflict, forbidden, badRequest } = require('../../common/errors');
 
@@ -25,6 +25,7 @@ class RolesService {
     const rp = this.ds.getRepository('RolePermission');
     await rp.delete({ roleId });
     for (const p of perms) await rp.save({ roleId, permissionId: p.id });
+    clearAdminCache();
   }
   async create(req, dto) {
     const repo = this.ds.getRepository('Role');

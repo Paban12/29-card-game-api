@@ -34,7 +34,10 @@ const defaults = () => {
       dailyRewards: [50, 75, 100, 125, 150, 200, 300], levelUpCoinsPerLevel: 50,
       xp: { gamePlayed: 20, gameWon: 30, roundWon: 5, contractMade: 10 },
     },
-    'general.settings': { maintenanceMode: false, registrationOpen: true, appName: '29 Card Game' },
+    'general.settings': {
+      maintenanceMode: false, maintenanceMessage: '', maintenanceEndsAt: null, maintenanceAllowList: [], // enforced by modules/maintenance
+      registrationOpen: true, appName: '29 Card Game',
+    },
   };
 };
 

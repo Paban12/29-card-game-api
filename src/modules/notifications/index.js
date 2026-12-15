@@ -13,8 +13,8 @@ class NotificationsService {
   constructor(ds, bus) { this.ds = ds; this.bus = bus; }
   get repo() { return this.ds.getRepository('Notification'); }
 
-  async create(userId, { type, title, body, data }) {
-    const n = await this.repo.save({ userId, type, title, body: body || null, data: data || null });
+  async create(userId, { type, title, body, data, broadcastId }) {
+    const n = await this.repo.save({ userId, type, title, body: body || null, data: data || null, broadcastId: broadcastId || null });
     this.bus.publish('notification', { userId, notification: n });
     return n;
   }

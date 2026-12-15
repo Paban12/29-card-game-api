@@ -7,6 +7,7 @@ const { env } = require('./config/env');
 const { buildAppModule } = require('./app.module');
 const { StructuredLogger } = require('./common/http');
 const { runSeed } = require('./seed/seed-data');
+const { MaintenanceService } = require('./modules/maintenance');
 
 /** Create (but do not listen) the configured Nest app. Used by main and by integration tests. */
 async function createApp(opts = {}) {
@@ -27,6 +28,7 @@ async function createApp(opts = {}) {
   app.enableCors({ origin: origins, credentials: true });
   app.use(express.json({ limit: '200kb' }));
   app.use(express.urlencoded({ extended: true, limit: '200kb' }));
+  app.use(app.get(MaintenanceService).middleware()); // 503 MAINTENANCE for player API calls while maintenance mode is on
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');

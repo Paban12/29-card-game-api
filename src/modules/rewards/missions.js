@@ -5,7 +5,7 @@
  * midnight in the rewards timezone (default Asia/Kolkata). Built from the wallet/progression classes in index.js.
  */
 const crypto = require('crypto');
-const { Injectable, Dependencies, Controller, Get, Put, Post, Bind, Req, Param, Body, HttpCode } = require('@nestjs/common');
+const { Injectable, Dependencies, Controller, Get, Put, Post, Delete, Bind, Req, Param, Body, HttpCode } = require('@nestjs/common');
 const { ApiTags, ApiBearerAuth } = require('@nestjs/swagger');
 const { DataSource } = require('typeorm');
 const { Secured, AuditService } = require('../../core/core.module');
@@ -14,6 +14,10 @@ const { badRequest, notFound } = require('../../common/errors');
 const { dayKey, nextMidnightMs } = require('./days');
 
 const MISSIONS_PER_DAY = 3;
+/** Metrics the game server really records (GameRewardsService feeds them). Templates can only use these. */
+const MISSION_METRICS = ['GAMES_PLAYED', 'GAMES_WON', 'ROUNDS_WON', 'JACK_TRICKS', 'BID_20'];
+const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'];
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const MISSION_TEMPLATES = [
   { key: 'play_2_games', title: 'Play 2 games', description: 'Finish two matches today.', icon: 'cards', metric: 'GAMES_PLAYED', target: 2, rewardCoins: 60, sortOrder: 1 },
@@ -35,14 +39,14 @@ const SPIN_TABLE = [
 
 const missionJson = (m, t, today) => ({
   id: m.id, key: m.templateKey, title: t ? t.title : m.templateKey, description: t ? t.description : '', icon: t ? t.icon : 'target',
-  metric: t ? t.metric : null, target: m.target, progress: Math.min(m.progress, m.target), rewardCoins: m.rewardCoins,
+  metric: t ? t.metric : null, target: m.target, progress: Math.min(m.progress, m.target), rewardCoins: m.rewardCoins, xpReward: m.xpReward || 0, difficulty: t ? t.difficulty : 'EASY',
   status: m.claimedAt ? 'CLAIMED' : m.progress >= m.target ? 'COMPLETED' : 'IN_PROGRESS', claimedAt: m.claimedAt, expired: m.day !== today,
 });
 const spinJson = (r) => ({ key: r.key, kind: r.kind, amount: r.amount, weight: r.weight, active: r.active, sortOrder: r.sortOrder });
 
 function buildMissions({ WalletService, ProgressionService, loadConfig, SettingsService }) {
   class MissionsService {
-    constructor(ds, settings, wallet) { Object.assign(this, { ds, settings, wallet }); this.clock = () => Date.now(); }
+    constructor(ds, settings, wallet, progression) { Object.assign(this, { ds, settings, wallet, progression }); this.clock = () => Date.now(); }
 
     async today() { const cfg = await loadConfig(this.settings); return { cfg, day: dayKey(this.clock(), cfg.timezone) }; }
 
@@ -56,9 +60,10 @@ function buildMissions({ WalletService, ProgressionService, loadConfig, Settings
       const repo = em.getRepository('UserMission');
       let rows = await repo.find({ where: { userId, day } });
       if (rows.length) return rows;
-      const templates = await em.getRepository('MissionTemplate').find({ where: { active: true }, order: { sortOrder: 'ASC' } });
+      const all = await em.getRepository('MissionTemplate').find({ where: { active: true }, order: { sortOrder: 'ASC' } });
+      const templates = all.filter((t) => (!t.startDate || t.startDate <= day) && (!t.endDate || t.endDate >= day));
       for (const t of this.pick(templates, userId, day)) {
-        await repo.save({ userId, day, templateKey: t.key, progress: 0, target: t.target, rewardCoins: t.rewardCoins });
+        await repo.save({ userId, day, templateKey: t.key, progress: 0, target: t.target, rewardCoins: t.rewardCoins, xpReward: t.xpReward || 0 });
       }
       rows = await repo.find({ where: { userId, day } });
       return rows;
@@ -102,21 +107,67 @@ function buildMissions({ WalletService, ProgressionService, loadConfig, Settings
         if (m.day !== day) throw badRequest('This mission expired at midnight', 'MISSION_EXPIRED');
         await repo.update({ id: m.id }, { claimedAt: new Date() });
         const r = await this.wallet.applyTx(em, ctx, userId, m.rewardCoins, 'MISSION', m.id, `Mission: ${m.templateKey}`);
-        return { id, claimed: r.applied, alreadyClaimed: !r.applied, rewardCoins: m.rewardCoins, balance: r.balance };
+        if (r.applied && m.xpReward > 0) await this.progression.addXpTx(em, ctx, userId, m.xpReward);
+        return { id, claimed: r.applied, alreadyClaimed: !r.applied, rewardCoins: m.rewardCoins, xpReward: m.xpReward || 0, balance: r.balance };
       });
     }
 
-    templates() { return this.ds.getRepository('MissionTemplate').find({ order: { sortOrder: 'ASC' } }); }
+    /** Admin list: every template with how many players were assigned / completed / claimed it (all days). */
+    async templates() {
+      const rows = await this.ds.getRepository('MissionTemplate').find({ order: { sortOrder: 'ASC', createdAt: 'ASC' } });
+      const stats = await this.ds.getRepository('UserMission').createQueryBuilder('m')
+        .select('m.templateKey', 'key').addSelect('COUNT(*)', 'assigned')
+        .addSelect('SUM(CASE WHEN m.progress >= m.target THEN 1 ELSE 0 END)', 'completed')
+        .addSelect('SUM(CASE WHEN m.claimedAt IS NOT NULL THEN 1 ELSE 0 END)', 'claimed')
+        .groupBy('m.templateKey').getRawMany();
+      const by = new Map(stats.map((s) => [s.key, s]));
+      return rows.map((t) => {
+        const s = by.get(t.key) || {};
+        return { ...t, assigned: Number(s.assigned || 0), completed: Number(s.completed || 0), claimed: Number(s.claimed || 0) };
+      });
+    }
+    static checkDates(d) {
+      for (const f of ['startDate', 'endDate']) {
+        if (d[f] && (!DAY_RE.test(d[f]) || Number.isNaN(Date.parse(d[f])))) throw badRequest(`${f} must be a date like 2026-12-31`, 'VALIDATION_ERROR', [{ field: f, message: `${f} must be a date like 2026-12-31` }]);
+      }
+      if (d.startDate && d.endDate && d.endDate < d.startDate) throw badRequest('End date must not be before the start date', 'VALIDATION_ERROR', [{ field: 'endDate', message: 'End date must not be before the start date' }]);
+    }
+    async createTemplate(d) {
+      MissionsService.checkDates(d);
+      const repo = this.ds.getRepository('MissionTemplate');
+      const key = `${d.metric.toLowerCase()}_${crypto.randomBytes(3).toString('hex')}`;
+      const max = await repo.createQueryBuilder('t').select('MAX(t.sortOrder)', 'm').getRawOne();
+      return repo.save({ icon: 'target', ...d, key, startDate: d.startDate || null, endDate: d.endDate || null, sortOrder: Number((max && max.m) || 0) + 1 });
+    }
     async updateTemplate(key, patch) {
       const repo = this.ds.getRepository('MissionTemplate');
       const row = await repo.findOne({ where: { key } });
       if (!row) throw notFound('Mission template not found', 'MISSION_TEMPLATE_NOT_FOUND');
-      await repo.update({ id: row.id }, patch);
+      const clean = { ...patch };
+      if ('startDate' in clean && !clean.startDate) clean.startDate = null;
+      if ('endDate' in clean && !clean.endDate) clean.endDate = null;
+      MissionsService.checkDates({ startDate: 'startDate' in clean ? clean.startDate : row.startDate, endDate: 'endDate' in clean ? clean.endDate : row.endDate });
+      if (Object.keys(clean).length) await repo.update({ id: row.id }, clean);
       return { before: row, after: await repo.findOne({ where: { key } }) };
+    }
+    async deleteTemplate(key) {
+      const repo = this.ds.getRepository('MissionTemplate');
+      const row = await repo.findOne({ where: { key } });
+      if (!row) throw notFound('Mission template not found', 'MISSION_TEMPLATE_NOT_FOUND');
+      await repo.delete({ id: row.id });
+      return row;
+    }
+    /** keys = full ordered list of template keys; sortOrder becomes the index. */
+    async reorder(keys) {
+      const repo = this.ds.getRepository('MissionTemplate');
+      const rows = await repo.find();
+      if (new Set(keys).size !== keys.length || keys.length !== rows.length || !keys.every((k) => rows.some((r) => r.key === k))) throw badRequest('keys must list every template exactly once', 'INVALID_ORDER');
+      for (const [idx, k] of keys.entries()) await repo.update({ key: k }, { sortOrder: idx + 1 });
+      return this.templates();
     }
   }
   Injectable()(MissionsService);
-  Dependencies(DataSource, SettingsService, WalletService)(MissionsService);
+  Dependencies(DataSource, SettingsService, WalletService, ProgressionService)(MissionsService);
 
   class SpinService {
     constructor(ds, settings, wallet, progression) {
@@ -204,10 +255,26 @@ function buildMissions({ WalletService, ProgressionService, loadConfig, Settings
   class MissionsAdminController {
     constructor(missions, spin, audit) { Object.assign(this, { missions, spin, audit }); }
     templates() { return this.missions.templates(); }
+    async createTemplate(req, body) {
+      const row = await this.missions.createTemplate(body);
+      await this.audit.admin(req, 'mission.create', 'mission_template', row.key, null, row);
+      return row;
+    }
     async updateTemplate(req, key, body) {
       const { before, after } = await this.missions.updateTemplate(key, body);
       await this.audit.admin(req, 'mission.update', 'mission_template', key, before, after);
       return after;
+    }
+    async deleteTemplate(req, key) {
+      const row = await this.missions.deleteTemplate(key);
+      await this.audit.admin(req, 'mission.delete', 'mission_template', key, row, null);
+      return { deleted: true, key };
+    }
+    async reorderTemplates(req, body) {
+      const before = (await this.missions.templates()).map((t) => t.key);
+      const out = await this.missions.reorder(body.keys);
+      await this.audit.admin(req, 'mission.reorder', 'mission_template', null, before, body.keys);
+      return out;
     }
     spinTable() { return this.spin.adminTable(); }
     async updateSpin(req, key, body) {
@@ -226,11 +293,19 @@ function buildMissions({ WalletService, ProgressionService, loadConfig, Settings
     if (args) Bind(...args)(MissionsAdminController.prototype, name, d);
   };
   aroute('templates', Get, 'missions/templates', 'settings.view');
-  aroute('updateTemplate', Put, 'missions/templates/:key', 'settings.edit', [Req(), Param('key'), Body(v({
-    title: { type: 'string', min: 2, max: 80, required: false }, description: { type: 'string', min: 2, max: 255, required: false },
-    target: { type: 'int', min: 1, max: 1000, required: false }, rewardCoins: { type: 'int', min: 0, max: 100000, required: false },
-    active: { type: 'boolean', required: false },
-  }))]);
+  const tplRules = (create) => ({
+    title: { type: 'string', min: 2, max: 80, required: create }, description: { type: 'string', min: 2, max: 255, required: create },
+    metric: { type: 'string', enum: MISSION_METRICS, required: create },
+    target: { type: 'int', min: 1, max: 1000, required: create }, rewardCoins: { type: 'int', min: 0, max: 100000, required: create },
+    xpReward: { type: 'int', min: 0, max: 10000, required: false }, difficulty: { type: 'string', enum: DIFFICULTIES, required: false },
+    startDate: { type: 'string', max: 10, required: false }, endDate: { type: 'string', max: 10, required: false },
+    active: { type: 'boolean', required: false }, icon: { type: 'string', max: 20, required: false },
+  });
+  const { metric: _metric, ...updateRules } = tplRules(false); // the metric of an existing template is fixed
+  aroute('createTemplate', Post, 'missions/templates', 'settings.edit', [Req(), Body(v(tplRules(true)))]);
+  aroute('reorderTemplates', Put, 'missions/templates-order', 'settings.edit', [Req(), Body(v({ keys: { type: 'array' } }))]);
+  aroute('updateTemplate', Put, 'missions/templates/:key', 'settings.edit', [Req(), Param('key'), Body(v(updateRules))]);
+  aroute('deleteTemplate', Delete, 'missions/templates/:key', 'settings.edit', [Req(), Param('key')]);
   aroute('spinTable', Get, 'spin-table', 'settings.view');
   aroute('updateSpin', Put, 'spin-table/:key', 'settings.edit', [Req(), Param('key'), Body(v({
     amount: { type: 'int', min: 1, max: 100000, required: false }, weight: { type: 'int', min: 0, max: 100000, required: false },
@@ -249,4 +324,4 @@ async function seedMissions(ds) {
   return { missionTemplates: MISSION_TEMPLATES.length, spinRewards: SPIN_TABLE.length };
 }
 
-module.exports = { buildMissions, seedMissions, MISSION_TEMPLATES, SPIN_TABLE, MISSIONS_PER_DAY };
+module.exports = { buildMissions, seedMissions, MISSION_TEMPLATES, SPIN_TABLE, MISSIONS_PER_DAY, MISSION_METRICS };

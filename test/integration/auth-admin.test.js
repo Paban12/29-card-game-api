@@ -88,11 +88,11 @@ describe('auth', () => {
 describe('admin RBAC', () => {
   test('seeded roles/permissions, custom role limits access, every mutation is audited', async () => {
     const admin = await adminLogin(ctx);
-    expect(admin.permissions).toHaveLength(15);
+    expect(admin.permissions).toHaveLength(20); // every catalogue permission (incl. staff, broadcast, wallet.adjust)
     const roles = (await ctx.http.get('/api/admin/roles').set(admin.auth)).body.data;
     expect(roles.map((r) => r.key).sort()).toEqual(['ADMIN', 'MODERATOR', 'SUPER_ADMIN', 'SUPPORT']);
     const perms = (await ctx.http.get('/api/admin/permissions').set(admin.auth)).body.data;
-    expect(perms).toHaveLength(15);
+    expect(perms).toHaveLength(20);
     // create a role with only users.view and an admin account for it
     const role = (await ctx.http.post('/api/admin/roles').set(admin.auth).send({ key: 'viewer', name: 'Viewer', permissions: ['users.view'] })).body.data;
     expect(role.permissions).toEqual(['users.view']);
@@ -120,7 +120,7 @@ describe('admin RBAC', () => {
     // admin token refresh keeps permissions
     const rf = await ctx.http.post('/api/admin/auth/refresh').send({ refreshToken: admin.refresh });
     expect(rf.status).toBe(200);
-    expect(rf.body.data.permissions).toHaveLength(15);
+    expect(rf.body.data.permissions).toHaveLength(20);
     // robots config
     const rc = await ctx.http.put('/api/admin/robots/config').set(admin.auth).send({ thinkMinMs: 10, thinkMaxMs: 20 });
     expect(rc.body.data.thinkMinMs).toBe(10);

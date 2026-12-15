@@ -9,6 +9,8 @@ const PERMISSIONS = [
   ['rooms.view', 'View rooms'], ['rooms.manage', 'Cancel / close rooms'], ['games.view', 'View games'], ['games.manage', 'Manage games'],
   ['reports.view', 'View reports'], ['reports.export', 'Export reports'], ['settings.view', 'View settings'], ['settings.edit', 'Edit settings'],
   ['robots.manage', 'Manage robots'], ['roles.manage', 'Manage roles and permissions'], ['audit.view', 'View audit logs'],
+  ['staff.view', 'View staff accounts and the permission matrix'], ['staff.manage', 'Create, edit, deactivate staff and reset their passwords'],
+  ['broadcast.view', 'View broadcast history'], ['broadcast.send', 'Send, resend and delete broadcasts'], ['wallet.adjust', 'Adjust player coin balances'],
 ];
 
 @Injectable()

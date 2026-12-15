@@ -8,6 +8,7 @@ const { GameModule, GameService } = require('../game');
 const { TrumpSelectionService, SeventhCardService, JokerSelectionService, JokerRuleService } = require('../game/rule-services');
 const { RoomsModule, RoomsService } = require('../rooms');
 const { ChatModule, ChatService } = require('../chat');
+const { MaintenanceService } = require('../maintenance');
 
 /** Map engine event types to the public socket event names from CONTRACT.md. */
 const EVENT_NAMES = { trumpSuitPrivate: 'trumpSelected', redeal: 'redealt' };
@@ -49,10 +50,10 @@ function errorPayload(e) {
  * Game state is always pushed per user (`gameState`) so private cards never go to a shared channel.
  */
 @WebSocketGateway({ cors: { origin: true, credentials: true }, pingInterval: 10000, pingTimeout: 15000 })
-@Dependencies(TokenService, PresenceService, EventBus, GameService, RoomsService, ChatService, DataSource, TrumpSelectionService, SeventhCardService, JokerSelectionService, JokerRuleService)
+@Dependencies(TokenService, PresenceService, EventBus, GameService, RoomsService, ChatService, DataSource, TrumpSelectionService, SeventhCardService, JokerSelectionService, JokerRuleService, MaintenanceService)
 class GameGateway {
-  constructor(tokens, presence, bus, games, rooms, chat, ds, trumpSel, seventh, jokerSel, jokerRules) {
-    Object.assign(this, { tokens, presence, bus, games, rooms, chat, ds, trumpSel, seventh, jokerSel, jokerRules });
+  constructor(tokens, presence, bus, games, rooms, chat, ds, trumpSel, seventh, jokerSel, jokerRules, maintenance) {
+    Object.assign(this, { tokens, presence, bus, games, rooms, chat, ds, trumpSel, seventh, jokerSel, jokerRules, maintenance });
     this.log = new Logger('Socket');
     this.server = null;
     this.handlers = [];
@@ -106,10 +107,24 @@ class GameGateway {
     this.sub_('chat.message', (p) => this.to(p.roomId ? `room:${p.roomId}` : `game:${p.gameId}`, 'receiveMessage', p.message));
     this.sub_('user.emit', (p) => this.to(`user:${p.userId}`, p.event, p.payload));
     this.sub_('notification', (p) => this.to(`user:${p.userId}`, 'notification', p.notification));
+    this.sub_('maintenance.changed', (p) => this.onMaintenance(p));
     this.sub_('admin.emit', (p) => this.to('admin', p.event, p.payload));
     this.sub_('room.status', (p) => this.to('admin', 'roomStatusUpdated', p));
     this.sub_('robot.status', (p) => this.to('admin', 'robotStatusUpdated', p));
     this.sub_('robot.activity', (p) => this.to('admin', 'robotStatusUpdated', p));
+  }
+
+  /** Tell every connected player (not admins, not allow-listed users) that maintenance started or ended. Running matches go on. */
+  async onMaintenance(p) {
+    if (!this.server) return;
+    const event = p.active ? 'maintenance:started' : 'maintenance:ended';
+    const st = p.active ? await this.maintenance.status() : null;
+    for (const s of this.server.sockets.sockets.values()) {
+      const a = s.data && s.data.auth;
+      if (!a || a.type !== 'user') continue;
+      if (st && (await this.maintenance.isAllowedUser(a.sub, st))) continue;
+      s.emit(event, { message: p.message, endsAt: p.endsAt, serverTime: p.serverTime });
+    }
   }
 
   onGameChanged(p) {
@@ -156,6 +171,12 @@ class GameGateway {
   async authenticate(client, token) {
     try {
       const claims = this.tokens.verifyAccess(token);
+      const gate = await this.maintenance.mayConnect(claims);
+      if (!gate.ok) {
+        client.emit('maintenance:started', { message: gate.status.message, endsAt: gate.status.endsAt, serverTime: new Date().toISOString() });
+        client.emit('authenticationFailed', { message: gate.status.message, code: 'MAINTENANCE', endsAt: gate.status.endsAt });
+        return null;
+      }
       if (claims.type === 'user') {
         const user = await this.ds.getRepository('User').findOne({ where: { id: claims.sub } });
         if (!user || user.status !== 'ACTIVE') throw new Error('Account not active');
@@ -228,10 +249,11 @@ class GameGateway {
       if (typeof ack === 'function') ack(claims ? { success: true, data: { userId: claims.sub } } : { success: false, message: 'Invalid or expired token', code: 'UNAUTHENTICATED' });
     });
     on('heartbeat', async () => ({ ts: Date.now() }), { admin: true });
-    on('createRoom', (uid, p) => this.rooms.create(uid, {
+    const newPlay = (fn) => async (uid, p, c) => { await this.maintenance.assertCanStartNew(uid); return fn(uid, p, c); };
+    on('createRoom', newPlay((uid, p) => this.rooms.create(uid, {
       name: p.name || 'Table', isPrivate: !!p.isPrivate, robotsAllowed: p.robotsAllowed !== false, mode: p.mode === 'QUICK' ? 'QUICK' : 'NORMAL', variant: p.variant,
-    }));
-    on('joinRoom', (uid, p) => (p.code ? this.rooms.joinByCode(p.code, uid) : this.rooms.join(p.roomId, uid, p.code)));
+    })));
+    on('joinRoom', newPlay((uid, p) => (p.code ? this.rooms.joinByCode(p.code, uid) : this.rooms.join(p.roomId, uid, p.code))));
     on('leaveRoom', (uid, p) => this.rooms.leave(p.roomId, uid));
     on('leaveTable', async (uid, p) => {
       if (p.gameId) return this.games.leaveTable(p.gameId, uid);
@@ -239,7 +261,7 @@ class GameGateway {
       throw new Error('gameId or roomId is required');
     });
     on('playerReady', (uid, p) => this.rooms.ready(p.roomId, uid, p.ready !== false));
-    on('startGame', (uid, p) => this.rooms.start(p.roomId, uid));
+    on('startGame', newPlay((uid, p) => this.rooms.start(p.roomId, uid)));
     on('placeBid', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'bid', amount: Number(p.amount) }, p.actionId));
     on('passBid', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'pass' }, p.actionId));
     on('selectTrump', (uid, p) => this.games.applyAction(p.gameId, { userId: uid }, { type: 'trump', suit: p.suit }, p.actionId));

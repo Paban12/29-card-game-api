@@ -6,11 +6,19 @@ const { defaultSettings } = require('../modules/settings');
 const { seedRewards } = require('../modules/rewards');
 const { seedStore } = require('../modules/store');
 
+const ALL = PERMISSIONS.map((p) => p[0]);
+/** Staff levels: ADMIN (everything but editing roles), MODERATOR, SUPPORT. SUPER_ADMIN is the owner account. */
 const ROLES = {
-  SUPER_ADMIN: { name: 'Super Admin', description: 'Full access', perms: PERMISSIONS.map((p) => p[0]) },
-  ADMIN: { name: 'Admin', description: 'Operations admin', perms: PERMISSIONS.map((p) => p[0]).filter((k) => k !== 'roles.manage') },
-  MODERATOR: { name: 'Moderator', description: 'Moderates users and rooms', perms: ['dashboard.view', 'users.view', 'users.block', 'rooms.view', 'rooms.manage', 'games.view', 'audit.view'] },
-  SUPPORT: { name: 'Support', description: 'Read-only support', perms: ['dashboard.view', 'users.view', 'rooms.view', 'games.view'] },
+  SUPER_ADMIN: { name: 'Super Admin', description: 'Owner account, full access', perms: ALL },
+  ADMIN: { name: 'Admin', description: 'Full operations access including staff, settings and money', perms: ALL.filter((k) => k !== 'roles.manage') },
+  MODERATOR: {
+    name: 'Moderator', description: 'Moderates players, rooms and live games',
+    perms: ['dashboard.view', 'users.view', 'users.edit', 'users.block', 'rooms.view', 'rooms.manage', 'games.view', 'games.manage', 'reports.view', 'audit.view', 'broadcast.view'],
+  },
+  SUPPORT: {
+    name: 'Support', description: 'Read-only help desk: players, wallets and history, no money or settings',
+    perms: ['dashboard.view', 'users.view', 'rooms.view', 'games.view', 'reports.view'],
+  },
 };
 
 const DEMO_USERS = ['alice', 'bob', 'carol', 'dave', 'erin', 'frank'];
@@ -26,8 +34,8 @@ async function upsert(repo, where, values) {
 }
 
 /** Idempotent seed: roles, permissions, super admin, demo users, default rule profile, settings, robot profiles. */
-async function runSeed(ds, { quiet = false, minimal = false } = {}) {
-  const log = (m) => { if (!quiet) console.log(m); };
+/** Insert missing permissions, roles and role-permission links (never removes what an admin changed). ds may be a DataSource or EntityManager. */
+async function seedRoles(ds) {
   const perms = {};
   for (const [key, description] of PERMISSIONS) perms[key] = await upsert(ds.getRepository('Permission'), { key }, { description });
   const roles = {};
@@ -35,6 +43,12 @@ async function runSeed(ds, { quiet = false, minimal = false } = {}) {
     roles[key] = await upsert(ds.getRepository('Role'), { key }, { name: def.name, description: def.description, isSystem: true });
     for (const pk of def.perms) await upsert(ds.getRepository('RolePermission'), { roleId: roles[key].id, permissionId: perms[pk].id }, {});
   }
+  return roles;
+}
+
+async function runSeed(ds, { quiet = false, minimal = false } = {}) {
+  const log = (m) => { if (!quiet) console.log(m); };
+  const roles = await seedRoles(ds);
   // No default admin. Created only when both env vars are set.
   const adminEmail = process.env.SEED_ADMIN_EMAIL;
   const adminPw = process.env.SEED_ADMIN_PASSWORD;
@@ -69,6 +83,6 @@ async function runSeed(ds, { quiet = false, minimal = false } = {}) {
   return { admin: admin && admin.email, demoUsers: DEMO_USERS };
 }
 
-module.exports = { runSeed, ROLES, DEMO_USERS };
+module.exports = { runSeed, seedRoles, ROLES, DEMO_USERS };
 
 
